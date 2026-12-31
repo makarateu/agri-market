@@ -19,11 +19,21 @@
     "skipped": "គ្មានការបញ្ជាទិញ"
   },
   "order": {
-    "ordered": "បានបញ្ជាទិញ",
+    "awaiting_payment": "រង់ចាំបង់ប្រាក់",
+    "expired": "អស់ពេលបង់ប្រាក់",
+    "paid": "បានបង់ប្រាក់",
     "partly_ready": "អាចមកយកបានខ្លះ",
     "ready_for_pickup": "អាចមកយកបាន",
-    "paid": "បានបង់ប្រាក់",
+    "collected": "បានទទួលទំនិញ",
     "not_collected": "មិនបានមកយក",
     "past": "ការបញ្ជាទិញកន្លងមក"
+  },
+  "pickup": {
+    "awaiting_payment": "រង់ចាំបង់ប្រាក់",
+    "expired": "អស់ពេលបង់ប្រាក់",
+    "paid": "បានបង់ប្រាក់",
+    "ready_for_pickup": "អាចមកយកបាន",
+    "collected": "បានប្រគល់",
+    "not_collected": "មិនបានមកយក"
   }
 }

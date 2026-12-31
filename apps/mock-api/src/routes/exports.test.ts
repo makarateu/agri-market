@@ -166,3 +166,13 @@ it("a file of an open sale says that the numbers are not final", async () => {
   await load("day1");
   expect(await excel({ type: "PROVINCE_TOTAL" })).toContainEqual(note);
 });
+
+it("a file of a closed sale says so while someone is still paying", async () => {
+  const note = ["អ្នកទិញខ្លះកំពុងបង់ប្រាក់ ដូច្នេះចំនួនទាំងនេះមិនទាន់ចុងក្រោយទេ។"];
+  const control = (name: string, body: object) => request(`/__mock/${name}`, { method: "POST", body: JSON.stringify(body) });
+  await load("paying");
+  await control("close-sale", { saleNumber: "SO-0031" });
+  expect(await excel({ type: "PROVINCE_TOTAL" })).toContainEqual(note);
+  await control("pay", { orderNumber: "0147" });
+  expect(await excel({ type: "PROVINCE_TOTAL" })).not.toContainEqual(note);
+});

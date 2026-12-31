@@ -19,11 +19,21 @@
     "skipped": "No orders"
   },
   "order": {
-    "ordered": "Ordered",
+    "awaiting_payment": "Waiting for payment",
+    "expired": "Payment time over",
+    "paid": "Paid",
     "partly_ready": "Partly ready",
     "ready_for_pickup": "Ready for pickup",
-    "paid": "Paid",
+    "collected": "Collected",
     "not_collected": "Not collected",
     "past": "Past order"
+  },
+  "pickup": {
+    "awaiting_payment": "Waiting for payment",
+    "expired": "Payment time over",
+    "paid": "Paid",
+    "ready_for_pickup": "Ready for pickup",
+    "collected": "Handed over",
+    "not_collected": "Not collected"
   }
 }

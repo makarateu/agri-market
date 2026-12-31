@@ -45,11 +45,12 @@ it("rejects wrong keys and files when compiling", () => {
 const statuses = {
   sale: ["draft", "open", "closed", "completed", "packing", "on_the_way", "arrived", "ready_for_pickup"],
   delivery: ["waiting_goods", "packing", "on_the_way", "arrived", "ready_for_pickup", "finished", "skipped"],
-  order: ["ordered", "partly_ready", "ready_for_pickup", "paid", "past", "not_collected"],
+  order: ["awaiting_payment", "expired", "paid", "partly_ready", "ready_for_pickup", "collected", "not_collected", "past"],
+  pickup: ["awaiting_payment", "expired", "paid", "ready_for_pickup", "collected", "not_collected"],
 } as const;
 
 it("has a name for every status", () => {
-  for (const kind of ["sale", "delivery", "order"] as const) {
+  for (const kind of ["sale", "delivery", "order", "pickup"] as const) {
     for (const status of statuses[kind]) {
       const key = `status.${kind}.${status}`;
       expect(sharedT(key as "status.sale.open")).not.toBe(key);

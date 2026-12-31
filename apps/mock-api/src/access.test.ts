@@ -19,9 +19,9 @@ const PHONE = "+85512345678";
 const PHOTO = new Blob(["photo"], { type: "image/png" });
 const DRAFT = { name: "a", provinceId: "kandal", sellingDate: "2026-12-28", closingTime: "15:00", items: [{ itemId: "it_1", offeredKg: 1 }] };
 
-/** The part of SO-0032, the only one that is ready on day2. The amount is the real one, because MOCK-5 checks it. */
-const pay = (staff: Api, pointId: string, order: string, expectedAmount: number) =>
-  staff.handover(pointId, order, { method: "CASH", partIds: [`op_${order}_0032`], expectedAmount }, newKey());
+/** The part of SO-0032, the only one that is ready on day2. */
+const handOver = (staff: Api, pointId: string, order: string) =>
+  staff.handover(pointId, order, { partIds: [`op_${order}_0032`] }, newKey());
 
 const TOKENS = ["distributor", "distributor-sen-sok", "dropoff-sen-sok", "dropoff-both", "viewer"] as const;
 
@@ -58,8 +58,8 @@ const TABLE: Row[] = [
   ["POST /points/:pointId/scan", "day2", (s) => s.scan(PP, { token: "mock-pickup-0129" }), PT, PT, PT, ok, NO],
   ["GET /points/:pointId/orders/:orderNumber/handover", "day2", (s) => s.getHandover(SS, "0147"), PT, ok, ok, ok, NO],
   ["GET /points/:pointId/orders/:orderNumber/handover", "day2", (s) => s.getHandover(PP, "0129"), PT, PT, PT, ok, NO],
-  ["POST /points/:pointId/orders/:orderNumber/handover", "day2", (s) => pay(s, SS, "0147", 6_800), PT, ok, ok, ok, NO],
-  ["POST /points/:pointId/orders/:orderNumber/handover", "day2", (s) => pay(s, PP, "0129", 9_900), PT, PT, PT, ok, NO],
+  ["POST /points/:pointId/orders/:orderNumber/handover", "day2", (s) => handOver(s, SS, "0147"), PT, ok, ok, ok, NO],
+  ["POST /points/:pointId/orders/:orderNumber/handover", "day2", (s) => handOver(s, PP, "0129"), PT, PT, PT, ok, NO],
   ["GET /deliveries/:saleNumber/:pointId/summary", "day2", (s) => s.getPickupSummary("SO-0032", SS), PT, ok, ok, ok, NO],
   ["GET /deliveries/:saleNumber/:pointId/summary", "day2", (s) => s.getPickupSummary("SO-0032", PP), PT, PT, PT, ok, NO],
   ["POST /deliveries/:saleNumber/:pointId/finish", "day2", (s) => s.finishPickup("SO-0032", SS), PT, ok, ok, ok, NO],

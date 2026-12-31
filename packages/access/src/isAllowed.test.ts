@@ -20,7 +20,7 @@ const POINTS = Object.keys(yes) as (keyof Answer)[];
 const CLOSED: SaleStatus[] = ["closed", "packing", "on_the_way", "arrived", "ready_for_pickup"];
 const SALE: SaleStatus[] = ["draft", "open", ...CLOSED, "completed"];
 const DELIVERY: DeliveryStatus[] = ["waiting_goods", "packing", "on_the_way", "arrived", "ready_for_pickup", "finished", "skipped"];
-const ORDER: OrderStatus[] = ["ordered", "partly_ready", "ready_for_pickup", "paid", "past"];
+const ORDER: OrderStatus[] = ["awaiting_payment", "expired", "paid", "partly_ready", "ready_for_pickup", "collected", "past"];
 const STATUSES = [...new Set([...SALE, ...DELIVERY, ...ORDER])];
 const any: string[] = STATUSES;
 
@@ -58,6 +58,7 @@ const BUYER_TABLE: BuyerRow[] = [
   ["points.view",        any,                                  no,         yes],
   ["basket.edit",        ["open"],                             no,         yes],
   ["order.place",        any,                                  no,         yes],
+  ["order.pay",          ["awaiting_payment"],                 no,         yes],
   ["order.view",         any,                                  no,         yes],
   ["order.pickupCode",   ["partly_ready", "ready_for_pickup"], no,         yes],
 ];
@@ -96,7 +97,7 @@ describe("staff actions", () => {
 
 describe("buyer actions", () => {
   it("are all in the table", () => {
-    expect(BUYER_TABLE).toHaveLength(8);
+    expect(BUYER_TABLE).toHaveLength(9);
     expect(BUYER_TABLE.map(([action]) => action)).toEqual(Object.keys(BUYER_ACTIONS));
   });
 

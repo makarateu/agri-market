@@ -44,7 +44,7 @@ test("BUYER-4: rows change the quantity and remove goods", async ({ page }) => {
   await expect(add).toHaveCount(0);
   await button(page, "Change quantity, Cucumber, 2 kg").click();
   await add.click();
-  await expect(button(page, "Order 18,000 ៛")).toBeVisible();
+  await expect(button(page, "Pay 18,000 ៛ by KHQR")).toBeVisible();
   // Opening another row closes this one.
   await button(page, "Change quantity, Morning glory, 2 kg").click();
   await expect(add).toHaveCount(0);
@@ -53,11 +53,11 @@ test("BUYER-4: rows change the quantity and remove goods", async ({ page }) => {
   // The last kg asks first.
   await expect(page.getByRole("dialog", { name: "Remove Morning glory?" })).toBeVisible();
   await button(page, "Keep it").click();
-  await expect(button(page, "Order 15,000 ៛")).toBeVisible();
+  await expect(button(page, "Pay 15,000 ៛ by KHQR")).toBeVisible();
   await button(page, "Change quantity, Morning glory, 1 kg").click();
   await button(page, "Remove 1 kg of Morning glory").click();
   await page.getByRole("button", { name: "Remove", exact: true }).click();
-  await expect(button(page, "Order 12,000 ៛")).toBeVisible();
+  await expect(button(page, "Pay 12,000 ៛ by KHQR")).toBeVisible();
   await button(page, "Change quantity, Long beans, 1 kg").click();
   await button(page, "Remove 1 kg of Long beans").click();
   await page.getByRole("button", { name: "Remove", exact: true }).click();
@@ -94,7 +94,7 @@ test("BUYER-4: nobody can choose more than is left, and the basket says what it 
   const notice = page.getByRole("alert").filter({ hasText: "Your basket has changed" });
   await expect(notice).toContainText("Cucumber from “Cucumber and pumpkin”: only 1 kg left. We lowered your choice from 2 kg.");
   await expect(page.getByText("Total 3 kg")).toBeVisible();
-  await expect(button(page, "Order 6,800 ៛")).toBeVisible();
+  await expect(button(page, "Pay 6,800 ៛ by KHQR")).toBeVisible();
   await button(page, "Change quantity, Pumpkin, 2 kg").click();
   await button(page, "Add 1 kg of Pumpkin").click();
   await expect(button(page, "Add 1 kg of Pumpkin")).toBeDisabled();
@@ -103,19 +103,19 @@ test("BUYER-4: nobody can choose more than is left, and the basket says what it 
 
 test("BUYER-4: sold out while the basket is open: it goes, and the buyer sees why", async ({ page }) => {
   await openBasket(page, { "SO-0031": { si_1: 2, si_3: 2 } });
-  await expect(button(page, "Order 11,000 ៛")).toBeVisible();
+  await expect(button(page, "Pay 11,000 ៛ by KHQR")).toBeVisible();
   await page.getByRole("main").evaluate((main) => main.scrollTo(0, 9999));
   await page.context().request.post("/__mock/sell-out", { data: { saleNumber: "SO-0031", saleItemId: "si_1" } });
   const notice = page.getByText("Morning glory from “Mixed vegetables” is sold out, so we took it out of your basket.");
   await expect(notice).toBeInViewport({ timeout: 40_000 });
   await expect(page.getByText("Some goods ran out")).toBeVisible();
   await expect(button(page, /Change quantity, Morning glory/)).toHaveCount(0);
-  await expect(button(page, "Order 5,000 ៛")).toBeVisible();
+  await expect(button(page, "Pay 5,000 ៛ by KHQR")).toBeVisible();
   // It was read, so the next visit starts clean.
   await page.getByRole("link", { name: "Back" }).click();
   await expect(page).toHaveURL(/\/sales$/);
   await page.getByRole("link", { name: /^Open basket/ }).click();
-  await expect(button(page, "Order 5,000 ៛")).toBeVisible();
+  await expect(button(page, "Pay 5,000 ៛ by KHQR")).toBeVisible();
   await expect(notice).toBeHidden();
 });
 
@@ -139,7 +139,7 @@ test("BUYER-4: a sale whose closing time has passed is marked closed and not in 
   await expect(page.getByText("The goods from other sales stay in your basket.")).toBeVisible();
   await expect(closed.getByRole("button", { name: /Change quantity/ })).toHaveCount(0);
   await expect(page.getByText("Total 3 kg")).toBeVisible();
-  await expect(button(page, "Order 6,800 ៛")).toBeVisible();
+  await expect(button(page, "Pay 6,800 ៛ by KHQR")).toBeVisible();
   await button(page, "Remove these goods").click();
   await expect(closed).toHaveCount(0);
   await expect(page.getByRole("banner").getByText("Cucumber and pumpkin")).toBeVisible();

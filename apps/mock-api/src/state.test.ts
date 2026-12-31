@@ -23,8 +23,8 @@ describe("move", () => {
     expect(() => move("sale", sale, "draft")).toThrow(refused);
 
     const [waiting, ready] = findOrder(state(), "0147").parts;
-    expect(() => move("part", waiting, "paid")).toThrow(refused);
-    move("part", ready, "paid");
+    expect(() => move("part", waiting, "collected")).toThrow(refused);
+    move("part", ready, "collected");
     expect(() => move("part", ready, "not_collected")).toThrow(refused);
   });
 });

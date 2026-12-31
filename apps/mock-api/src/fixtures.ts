@@ -6,24 +6,27 @@ import type {
   State,
   StoredBuyer,
   StoredDelivery,
+  StoredHandover,
   StoredItem,
   StoredMessage,
   StoredOrder,
   StoredPart,
-  StoredPayment,
   StoredPoint,
   StoredProvince,
   StoredSaleItem,
   StoredStaff,
   Text,
 } from "./state";
-import { partAmount, partsOfSale, sum } from "./state";
+import { HOLD } from "./payments";
+import { partKg, partsOfSale, sum } from "./state";
 
 // The sample data in Appendix C of the task list. Dates move with today, and today is its 28 December.
 
 /** The day counts from today. */
 export const SCENARIOS = {
   day1: { day: 0, time: "11:40" },
+  /** Order 0147 waits for its payment, with 9 minutes left. */
+  paying: { day: 0, time: "11:41" },
   "day1-closed": { day: 0, time: "16:05" },
   day2: { day: 1, time: "12:30" },
   "day2-pickup": { day: 1, time: "13:40" },
@@ -139,7 +142,7 @@ type ItemId = (typeof ITEMS)[number]["id"];
 
 const saleItem = (id: string, itemId: ItemId, offeredKg: number, pricePerKg?: number): StoredSaleItem => {
   const item = ITEMS.find((one) => one.id === itemId)!;
-  return { id, itemId, name: item.name, photoKey: item.photoKey, pricePerKg: pricePerKg ?? item.pricePerKg, offeredKg, orderedKg: 0 };
+  return { id, itemId, name: item.name, photoKey: item.photoKey, pricePerKg: pricePerKg ?? item.pricePerKg, offeredKg, orderedKg: 0, heldKg: 0 };
 };
 
 // ---------- Sales ----------
@@ -275,18 +278,19 @@ export function createState(scenario: Scenario): State {
     sales: [],
     deliveries: [],
     orders: [],
-    payments: [],
+    handovers: [],
     messages: [],
     next: { item: 1, sale: 1, order: 1 },
   };
   if (isEmpty) return state;
 
-  for (const row of SALES) addSale(state, row, today, now);
+  for (const row of SALES) addSale(state, row, today, now, scenario === "paying" ? "0147" : null);
   state.sales.push({
     ...structuredClone(DRAFT),
     status: "draft",
     sellingDate: date,
     version: 1,
+    final: false,
     channelPost: null,
   });
   state.orders.sort((a, b) => a.number.localeCompare(b.number));
@@ -309,7 +313,8 @@ function createBuyers(isNew: boolean): StoredBuyer[] {
   }));
 }
 
-function addSale(state: State, row: SaleRow, today: string, now: number) {
+/** The order of `waiting` is not paid yet. */
+function addSale(state: State, row: SaleRow, today: string, now: number, waiting: string | null) {
   const sellingDate = addDays(today, row.sellingDay);
   const pickupDate = addDays(sellingDate, 1);
   const items = structuredClone(row.items);
@@ -317,7 +322,7 @@ function addSale(state: State, row: SaleRow, today: string, now: number) {
 
   for (const order of row.orders) {
     // Order 0147 is placed at the exact time of day1, so there it is still to come.
-    if (onDate(sellingDate, order[3]) < now) addOrder(state, row, items, order, sellingDate, pickupDate, now);
+    if (onDate(sellingDate, order[3]) < now) addOrder(state, row, items, order, sellingDate, pickupDate, now, order[0] !== waiting);
   }
   const deliveries = isClosed
     ? state.points.map(({ id }) => createDelivery(state, row.number, id, row.arrivals[id], pickupDate, now))
@@ -331,6 +336,7 @@ function addSale(state: State, row: SaleRow, today: string, now: number) {
     sellingDate,
     closingTime: row.closingTime,
     version: 2,
+    final: isClosed,
     channelPost: "sent",
     items,
   });
@@ -340,67 +346,72 @@ function addOrder(
   state: State,
   { number: saleNumber, arrivals }: SaleRow,
   items: StoredSaleItem[],
-  [number, name, pointId, placed, kg, collected, method]: OrderRow,
+  [number, name, pointId, placed, kg, collected]: OrderRow,
   sellingDate: string,
   pickupDate: string,
   now: number,
+  isPaid: boolean,
 ) {
   const buyer = state.buyers.find((one) => one.name === name)!;
   const { arrived, finished, by } = arrivals[pointId];
   const readyAt = onDate(pickupDate, arrived);
-  const paidAt = collected === null ? Infinity : onDate(pickupDate, collected);
+  const collectedAt = collected === null ? Infinity : onDate(pickupDate, collected);
 
   const lines = items.flatMap((item, index) => {
     if (kg[index] === 0) return [];
-    item.orderedKg += kg[index];
+    item[isPaid ? "orderedKg" : "heldKg"] += kg[index];
     return [{ saleItemId: item.id, kg: kg[index], pricePerKg: item.pricePerKg }];
   });
-  const status = paidAt <= now
-    ? "paid"
-    : finished !== null && onDate(pickupDate, finished) <= now
-      ? "not_collected"
-      : readyAt <= now
-        ? "ready_for_pickup"
-        : "ordered";
+  const status = !isPaid
+    ? "awaiting_payment"
+    : collectedAt <= now
+      ? "collected"
+      : finished !== null && onDate(pickupDate, finished) <= now
+        ? "not_collected"
+        : readyAt <= now
+          ? "ready_for_pickup"
+          : "paid";
   const part: StoredPart = {
     id: `op_${number}_${saleNumber.slice(3)}`,
     saleNumber,
     status,
     lines,
     readyAt: readyAt <= now ? readyAt : null,
-    paymentId: null,
+    handoverId: null,
   };
 
+  const message = { buyerId: buyer.id, orderNumber: number, failed: !buyer.canMessage };
   // An order that is in two sales has the same number in both tables.
   let order = state.orders.find((one) => one.number === number);
   if (!order) {
-    order = createOrder(number, buyer, pointId, onDate(sellingDate, placed));
+    order = createOrder(number, buyer, pointId, onDate(sellingDate, placed), isPaid);
     state.orders.push(order);
+    if (order.paidAt !== null) state.messages.push({ ...message, key: `paid:${number}`, type: "paid", at: order.paidAt } satisfies StoredMessage);
   }
   order.parts.push(part);
-
-  const message = { buyerId: buyer.id, orderNumber: number, failed: !buyer.canMessage };
   if (part.readyAt !== null) state.messages.push({ ...message, key: `ready:${part.id}`, type: "ready", at: readyAt } satisfies StoredMessage);
-  if (status !== "paid" || method === undefined) return;
+  if (status !== "collected") return;
 
-  // Parts collected at the same time are one payment.
-  let payment = state.payments.find((one) => one.orderNumber === number && one.takenAt === paidAt);
-  if (!payment) {
-    const count = state.payments.filter((one) => one.orderNumber === number).length;
-    payment = { id: `pay_${number}_${count + 1}`, orderNumber: number, pointId, method, amount: 0, takenAt: paidAt, takenBy: by, key: null } satisfies StoredPayment;
-    state.payments.push(payment);
-    state.messages.push({ ...message, key: `paid:${payment.id}`, type: "paid", at: paidAt } satisfies StoredMessage);
+  // Parts collected at the same time are one handover.
+  let handover = state.handovers.find((one) => one.orderNumber === number && one.at === collectedAt);
+  if (!handover) {
+    const count = state.handovers.filter((one) => one.orderNumber === number).length;
+    handover = { id: `ho_${number}_${count + 1}`, orderNumber: number, packs: 0, at: collectedAt, by, key: null } satisfies StoredHandover;
+    state.handovers.push(handover);
   }
-  payment.amount += partAmount(part);
-  part.paymentId = payment.id;
+  handover.packs += partKg(part);
+  part.handoverId = handover.id;
 }
 
-const createOrder = (number: string, buyer: StoredBuyer, pointId: string, placedAt: number): StoredOrder => ({
+const createOrder = (number: string, buyer: StoredBuyer, pointId: string, placedAt: number, isPaid: boolean): StoredOrder => ({
   number,
   buyerId: buyer.id,
   pointId,
   phone: buyer.phone ?? "",
   placedAt,
+  paidAt: isPaid ? placedAt : null,
+  expiresAt: placedAt + HOLD,
+  needsHelp: false,
   // The real one is random. This one is easy to use in a test, such as ?scan=mock-pickup-0147.
   pickupToken: `mock-pickup-${number}`,
   key: null,

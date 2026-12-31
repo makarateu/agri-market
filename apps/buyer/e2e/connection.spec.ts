@@ -1,10 +1,9 @@
 import type { Page } from "@playwright/test";
-import { button, expect, fillSampleBasket, test } from "./fixtures";
+import { button, expect, fillSampleBasket, PAY_PAGE, test } from "./fixtures";
 
 // QA-4. More cases of ordering are in checkout.spec.ts.
 
 const slowDown = (page: Page, ms: number) => page.context().request.post("/__mock/delay", { data: { ms } });
-const ORDER_PAGE = /\/orders\/\d{4}\?placed=1/;
 
 /** How often the app sends an order, and with how many different keys. */
 function watch(page: Page) {
@@ -26,7 +25,7 @@ test("order: with answers of 3 seconds it says that it is busy, and is sent once
   const { sent, orders } = watch(page);
   await fillSampleBasket(page);
   const before = await orders();
-  const order = button(page, "Order 22,300 ៛");
+  const order = button(page, "Pay 22,300 ៛ by KHQR");
   await expect(order).toBeEnabled();
   await slowDown(page, 3000);
   await order.evaluate((one: HTMLElement) => (one.click(), one.click()));
@@ -34,7 +33,7 @@ test("order: with answers of 3 seconds it says that it is busy, and is sent once
   await page.waitForTimeout(1000);
   for (const one of await order.all()) await one.click({ force: true, timeout: 500 }).catch(() => {});
   await slowDown(page, 0);
-  await expect(page).toHaveURL(ORDER_PAGE, { timeout: 15_000 });
+  await expect(page).toHaveURL(PAY_PAGE, { timeout: 15_000 });
   expect(sent.count).toBe(1);
   expect((await orders()) - before).toBe(1);
 });
@@ -49,12 +48,12 @@ test.describe("a connection that is cut", () => {
       if (route.request().method() === "POST" && route.request().url().endsWith("/buyer/orders")) await route.fetch();
       await route.abort();
     });
-    await button(page, "Order 22,300 ៛").click();
-    await expect(page.getByText("You will not get two orders.")).toBeVisible({ timeout: 15_000 });
+    await button(page, "Pay 22,300 ៛ by KHQR").click();
+    await expect(page.getByText("You will not pay twice.")).toBeVisible({ timeout: 15_000 });
     expect((await orders()) - before).toBe(1);
     await page.unroute("**/api/v1/buyer/**");
-    await button(page, "Order 22,300 ៛").click();
-    await expect(page).toHaveURL(ORDER_PAGE);
+    await button(page, "Pay 22,300 ៛ by KHQR").click();
+    await expect(page).toHaveURL(PAY_PAGE);
     expect(sent.keys.size).toBe(1);
     expect((await orders()) - before).toBe(1);
   });

@@ -38,16 +38,16 @@ test.describe("the first time", () => {
     test.use({ scenario: "day2" });
 
     test("the way back keeps what comes after the path", async ({ page, baseURL }) => {
-      await page.goto("/orders/0147?placed=1");
+      await page.goto("/orders/0147?paid=1");
       await expect(page).toHaveURL(/\/welcome\?next=/);
       await signIn(page);
-      await expect(page).toHaveURL(`${baseURL}/orders/0147?placed=1`);
+      await expect(page).toHaveURL(`${baseURL}/orders/0147?paid=1`);
       await expect(page.getByRole("main")).toContainText("0147");
     });
   });
 
   test("a link cannot lead to another place", async ({ page, baseURL }) => {
-    for (const next of ["https://example.com", "//example.com/sales?placed=1"]) {
+    for (const next of ["https://example.com", "//example.com/sales?paid=1"]) {
       await page.goto(`/welcome?next=${encodeURIComponent(next)}`);
       await signIn(page);
       await expect(page).toHaveURL(`${baseURL}/sales`);

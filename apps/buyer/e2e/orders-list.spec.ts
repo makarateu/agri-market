@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { BuyerOrder, BuyerOrderPage } from "@agri/api";
-import { expect, test } from "./fixtures";
+import { expect, payOrder, test } from "./fixtures";
 
 // BUYER-8
 
@@ -37,7 +37,7 @@ test.describe("on the second day", () => {
     await expect(current).toContainText("Mixed vegetables");
     await expect(current).toContainText("Cucumber and pumpkin");
     await expect(current).toContainText(/Order 0147, National Bank of Cambodia \(Sen Sok\), \d+ \w+/);
-    await expect(current).toContainText("8 kg, pay on pickup 22,300 ៛");
+    await expect(current).toContainText("8 kg, paid 22,300 ៛");
     await expect(group(page, "Past").getByRole("link")).toHaveCount(3);
   });
 
@@ -62,30 +62,40 @@ test.describe("on the second day", () => {
     expect(await title.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   });
 
-  test("BUYER-8: only what is still open is to be paid", async ({ page }) => {
-    await changeOrders(page, ([first, second, third]) => {
-      first.parts[0].status = "paid";
-      second.status = "past";
-      second.parts.forEach((part) => (part.status = "not_collected"));
-      return [first, second, third];
-    });
-    await page.goto("/orders");
-    await expect(group(page, "Current").getByRole("link")).toContainText("3 kg, pay on pickup 6,800 ៛");
-    const past = group(page, "Past").getByRole("link");
-    await expect(past).toHaveCount(2);
-    await expect(past.filter({ hasText: "Past order" })).toHaveCount(1);
-    await expect(group(page, "Past").getByText(/pay on pickup/)).toHaveCount(0);
-  });
-
-  test("BUYER-8: a payment moves the order to Past by itself", async ({ page }) => {
+  test("BUYER-8: a handover moves the order to Past by itself", async ({ page }) => {
     test.setTimeout(60_000);
     await page.goto("/orders");
     await expect(card(page, "0147")).toContainText("Partly ready");
     await page.context().request.post("/__mock/arrive", { data: { saleNumber: "SO-0031", pointId: "sen_sok" } });
-    await page.context().request.post("/__mock/pay", { data: { orderNumber: "0147" } });
+    await page.context().request.post("/__mock/hand-over", { data: { orderNumber: "0147" } });
     await expect(group(page, "Past").getByRole("link")).toHaveCount(4, { timeout: 15_000 });
     await expect(group(page, "Current")).toHaveCount(0);
     await expect(card(page, "0147")).toContainText("8 kg, 22,300 ៛");
+  });
+});
+
+test.describe("while an order waits for its payment", () => {
+  test.use({ scenario: "paying" });
+
+  test("V4-10: it stands first with the time left, and opens the pay screen", async ({ page }) => {
+    // Another current order that is newer.
+    await changeOrders(page, (orders) => [{ ...orders.find(({ status }) => status !== "awaiting_payment")!, number: "0150", status: "paid" }, ...orders]);
+    await page.goto("/orders");
+    const first = group(page, "Current").getByRole("link").first();
+    await expect(first).toContainText("Order 0147");
+    await expect(first).toContainText("Waiting for payment");
+    await expect(first).toContainText(/\d+ min left to pay/);
+    await first.click();
+    await expect(page).toHaveURL(/\/orders\/0147\/pay$/);
+  });
+
+  test("V4-10: it goes away by itself when its time is over, and stays when it is paid", async ({ page }) => {
+    await page.goto("/orders");
+    await expect(card(page, "0147")).toBeVisible();
+    await page.context().request.post("/__mock/expire", { data: { orderNumber: "0147" } });
+    await expect(card(page, "0147")).toHaveCount(0, { timeout: 15_000 });
+    await payOrder(page, "0147");
+    await expect(card(page, "0147")).toContainText("8 kg, paid 22,300 ៛", { timeout: 15_000 });
   });
 });
 
@@ -99,9 +109,9 @@ test.describe("many orders", () => {
       const cursor = new URL(route.request().url()).searchParams.get("cursor");
       if (cursor && isBroken) return route.fulfill({ status: 503, body: "" });
       const response = await route.fetch({ url: route.request().url().split("?")[0] });
-      const paid = ((await response.json()) as BuyerOrderPage).orders.find(({ status }) => status === "paid")!;
+      const past = ((await response.json()) as BuyerOrderPage).orders.find(({ status }) => status === "collected")!;
       const first = cursor ? last : last + 20;
-      const orders = Array.from({ length: cursor ? last : 20 }, (_, index) => ({ ...paid, number: String(first - index).padStart(4, "0") }));
+      const orders = Array.from({ length: cursor ? last : 20 }, (_, index) => ({ ...past, number: String(first - index).padStart(4, "0") }));
       await route.fulfill({ response, json: { orders, nextCursor: cursor ? null : last + 1 } });
     });
     await page.goto("/orders");

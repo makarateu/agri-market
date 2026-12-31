@@ -73,7 +73,7 @@ it("orders of the same millisecond come newest first in the staff app too", asyn
     return (await answer.json()).orders.map(({ orderNumber }: { orderNumber: string }) => orderNumber);
   };
   const before = await numbers();
-  for (const order of getSession("ties").state.orders) order.placedAt = 0;
-  // The numbers of the sample orders follow the time they were placed.
+  for (const order of getSession("ties").state.orders) order.paidAt = 0;
+  // The numbers of the sample orders follow the time they were paid.
   expect(await numbers()).toEqual(before);
 });

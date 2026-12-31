@@ -24,7 +24,7 @@ export function deliveryView(view: View, delivery: StoredDelivery): Delivery {
     finishedAt: time(finishedAt),
     finishedBy,
     orders: parts.length,
-    ordersCollected: parts.filter(({ part }) => part.status === "paid").length,
+    ordersCollected: parts.filter(({ part }) => part.status === "collected").length,
     buyers: countBuyers(state, saleNumber, pointId),
   };
 }

@@ -19,9 +19,9 @@ export type Scope = 'ALL' | 'ASSIGNED_POINTS';
 export type SaleStatus = 'draft' | 'open' | 'closed' | 'packing' | 'on_the_way' | 'arrived' | 'ready_for_pickup' | 'completed';
 export type DeliveryStatus =
   | 'waiting_goods' | 'packing' | 'on_the_way' | 'arrived' | 'ready_for_pickup' | 'finished' | 'skipped';
-export type PartStatus = 'ordered' | 'ready_for_pickup' | 'paid' | 'not_collected';
-export type OrderStatus = 'ordered' | 'partly_ready' | 'ready_for_pickup' | 'paid' | 'past';
-export type PaymentMethod = 'CASH' | 'KHQR';
+/** Staff only ever see parts that are paid. */
+export type PartStatus = 'awaiting_payment' | 'expired' | 'paid' | 'ready_for_pickup' | 'collected' | 'not_collected';
+export type OrderStatus = 'awaiting_payment' | 'expired' | 'paid' | 'partly_ready' | 'ready_for_pickup' | 'collected' | 'past';
 
 /** Every list that comes in pages has this. Null on the last page. */
 export interface Paged { nextCursor: number | null }
@@ -57,12 +57,15 @@ export interface ItemChange {
 /** PhotoDto */
 export interface Photo { photoKey: string; photoUrl: string }
 
-/** SaleSummaryDto. Orders and amounts count only the goods from this sale. */
+/**
+ * SaleSummaryDto. Orders and amounts count only the paid goods from this sale.
+ * `final`: the sale is closed and nobody is paying any more. Its deliveries exist from then on.
+ */
 export interface SaleSummary {
   number: string; name: string; province: Ref; status: SaleStatus;
   sellingDate: IsoDate; pickupDate: IsoDate; closesAt: IsoTime;
   itemCount: number; offeredKg: Kg; orderedKg: Kg; buyerCount: number; totalAmount: Riel;
-  orderCount: number; collectedCount: number;
+  orderCount: number; collectedCount: number; final: boolean;
 }
 /** SalePageDto */
 export interface SalePage extends Paged { sales: SaleSummary[] }
@@ -92,10 +95,10 @@ export interface PostPreview { html: string; button: string | null }
 
 /** ItemTotalDto */
 export interface OrderTotal { saleItemId: string; name: string; offeredKg: Kg; orderedKg: Kg }
-/** OrderTotalsDto. Not final while the sale is open. */
+/** OrderTotalsDto. Not final while the sale is open, or while a buyer is still paying. */
 export interface OrderTotals { final: boolean; offeredKg: Kg; orderedKg: Kg; items: OrderTotal[] }
 /** SaleOrderDto */
-export interface SaleOrder { orderNumber: string; buyerName: string; dropoffPoint: Ref; placedAt: IsoTime; kg: Kg; amount: Riel }
+export interface SaleOrder { orderNumber: string; buyerName: string; dropoffPoint: Ref; paidAt: IsoTime; kg: Kg; amount: Riel }
 /** SaleOrderPageDto */
 export interface SaleOrderPage extends Paged { orders: SaleOrder[] }
 /** PackLineDto, ItemPacksDto */
@@ -134,8 +137,8 @@ export interface ArriveResult { status: DeliveryStatus; expectedPacks: number; r
 
 /** PickupDto. The phone is only there when the Ready message failed, so staff can call. */
 export interface PickupRow {
-  orderNumber: string; buyerName: string; packs: number; amount: Riel; status: PartStatus;
-  method: PaymentMethod | null; paidAt: IsoTime | null; messageFailed: boolean; phone: string | null;
+  orderNumber: string; buyerName: string; packs: number; status: PartStatus;
+  collectedAt: IsoTime | null; messageFailed: boolean; phone: string | null;
 }
 /** PickupPageDto */
 export interface PickupPage extends Paged { orders: PickupRow[] }
@@ -145,27 +148,23 @@ export interface ScanInput { token: string }
 export interface HandoverLine { name: string; kg: Kg }
 /** HandoverPartDto */
 export interface HandoverPart {
-  id: string; saleNumber: string; saleName: string; status: PartStatus; amount: Riel; lines: HandoverLine[];
+  id: string; saleNumber: string; saleName: string; status: PartStatus; packs: number; lines: HandoverLine[];
 }
-/** HandoverDto. The amount and packs count only `parts`, which are ready. The buyer pays for `laterParts` another day. */
+/** HandoverDto. Everything is paid. The packs count only `parts`, which are ready. `laterParts` have not arrived. */
 export interface Handover {
-  orderNumber: string; buyerName: string; amount: Riel; packs: number; parts: HandoverPart[]; laterParts: HandoverPart[];
+  orderNumber: string; buyerName: string; paidAt: IsoTime; packs: number; parts: HandoverPart[]; laterParts: HandoverPart[];
 }
-/** TakePaymentDto. Every ready part and the amount, as staff saw them. */
-export interface HandoverInput { method: PaymentMethod; partIds: string[]; expectedAmount: Riel }
-/** PaidDto */
-export interface HandoverResult {
-  paymentId: string; orderNumber: string; method: PaymentMethod; amount: Riel; packs: number; paidAt: IsoTime;
-}
-/** MoneyDto */
-export interface Money { cash: Riel; khqr: Riel; total: Riel }
+/** HandoverInputDto. Every ready part, as staff saw them. */
+export interface HandoverInput { partIds: string[] }
+/** HandedOverDto */
+export interface HandoverResult { orderNumber: string; packs: number; collectedAt: IsoTime; collectedBy: string }
 /** OrderLeftDto */
-export interface OrderLeft { orderNumber: string; buyerName: string; phone: string; packs: number; amount: Riel }
+export interface OrderLeft { orderNumber: string; buyerName: string; phone: string; packs: number }
 /** FinishSummaryDto. The packs handed over are the delivery's expectedPacks without those of `ordersLeft`. */
-export interface PickupSummary { ordersCollected: number; money: Money; ordersLeft: OrderLeft[] }
+export interface PickupSummary { ordersCollected: number; ordersLeft: OrderLeft[] }
 /** FinishedDto */
 export interface FinishResult {
-  status: DeliveryStatus; ordersCollected: number; ordersNotCollected: number; money: Money; saleCompleted: boolean;
+  status: DeliveryStatus; ordersCollected: number; ordersNotCollected: number; saleCompleted: boolean;
 }
 
 // ---------- Buyer ----------
@@ -209,26 +208,38 @@ export interface BuyerOrderLine {
 /** BuyerOrderPartDto */
 export interface BuyerOrderPart {
   saleNumber: string; saleName: string; pickupDate: IsoDate; status: PartStatus; totalKg: Kg; amount: Riel;
-  readyAt: IsoTime | null; paidAt: IsoTime | null; paymentMethod: PaymentMethod | null; lines: BuyerOrderLine[];
+  readyAt: IsoTime | null; collectedAt: IsoTime | null; lines: BuyerOrderLine[];
 }
+/**
+ * OrderPaymentDto. The amount is always the order's totalAmount. The checkoutUrl is the payment page with the KHQR code and
+ * the bank apps, to open outside the mini service. It is null once the order is paid or expired. The page stops at
+ * `expiresAt`, but only the order's own status says that the time is over.
+ */
+export interface OrderPayment { status: 'waiting' | 'paid' | 'expired'; amount: Riel; checkoutUrl: string | null; expiresAt: IsoTime }
 /** BuyerOrderDto */
 export interface BuyerOrder {
   number: string; status: OrderStatus; dropoffPoint: DropoffPoint; phone: string;
-  totalKg: Kg; totalAmount: Riel; readyKg: Kg; readyAmount: Riel; placedAt: IsoTime; parts: BuyerOrderPart[];
+  totalKg: Kg; totalAmount: Riel; readyKg: Kg; placedAt: IsoTime; paidAt: IsoTime | null; payment: OrderPayment; parts: BuyerOrderPart[];
 }
 /** BuyerOrderPageDto */
 export interface BuyerOrderPage extends Paged { orders: BuyerOrder[] }
 /** PickupCodeDto */
-export interface PickupCode { token: string; orderNumber: string; readyAmount: Riel }
+export interface PickupCode { token: string; orderNumber: string }
 
 // ---------- Errors ----------
 // The API's own definition does not have these yet. They are from SRS 9.1.
 export type ErrorCode =
   | 'INVALID_INPUT' | 'NOT_SIGNED_IN' | 'INVALID_TELEGRAM_DATA' | 'FORBIDDEN' | 'WRONG_POINT' | 'ACCOUNT_NOT_SET_UP'
-  | 'NOT_FOUND' | 'CODE_NOT_FOUND' | 'INVALID_STATUS' | 'CHANGED' | 'BASKET_CHANGED' | 'AMOUNT_CHANGED'
-  | 'ALREADY_PAID' | 'NOT_READY' | 'PICKUP_FINISHED' | 'TOO_MANY_REQUESTS';
+  | 'NOT_FOUND' | 'CODE_NOT_FOUND' | 'INVALID_STATUS' | 'CHANGED' | 'BASKET_CHANGED' | 'ORDER_PAID'
+  | 'PAYMENT_UNAVAILABLE' | 'PARTS_CHANGED' | 'ALREADY_COLLECTED' | 'NOT_READY' | 'PICKUP_FINISHED' | 'TOO_MANY_REQUESTS';
 export interface ErrorBody { code: ErrorCode; message: string; details?: unknown; requestId: string }
 /** What `details.changes` of BASKET_CHANGED holds. */
 export type BasketChange =
   | { reason: 'NOT_ENOUGH_LEFT'; saleNumber: string; saleItemId: string; wantedKg: Kg; leftKg: Kg }
   | { reason: 'SALE_CLOSED'; saleNumber: string };
+/** What `details` of ORDER_PAID holds: the earlier order, which was paid after all. */
+export interface OrderPaid { orderNumber: string }
+/** What `details` of ALREADY_COLLECTED holds. */
+export interface AlreadyCollected extends HandoverResult { buyerName: string }
+/** What `details` of NOT_READY can hold: a part that was handed over before, while the rest has not arrived. */
+export interface NotReady { earlier?: HandoverResult }

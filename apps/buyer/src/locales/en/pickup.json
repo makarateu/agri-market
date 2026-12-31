@@ -8,10 +8,10 @@
   "finishedText": "The pickup code no longer works.",
   "viewOrder": "View order",
   "openInMaps": "Open in maps",
-  "payNow": "Pay now",
-  "howToPay": "Cash or KHQR",
-  "later": "Not here yet: {{sales}}. You pay for that when it arrives.",
-  "paidTitle": "Paid",
-  "paidText": "You paid {{total}} for {{kg}}.",
-  "paidMore": "We are still waiting for your other goods."
+  "later": "Not here yet: {{sales}}. It is already paid.",
+  "alreadyPaid": "Already paid",
+  "nothingToPay": "Nothing more to pay",
+  "collectedTitle": "Collected",
+  "collectedText": "You collected {{kg}}.",
+  "collectedMore": "We are still waiting for your other goods."
 }

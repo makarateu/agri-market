@@ -8,6 +8,7 @@ import { notFound } from "@/components/notFound";
 import { Screen } from "@/components/Screen";
 import { CheckoutForm } from "@/features/checkout/CheckoutForm";
 import { t } from "@/lib/i18n";
+import { useOwnHold } from "@/queries/orders";
 import { useSalesByNumber } from "@/queries/sales";
 import { BasketGoods } from "./BasketGoods";
 import { BasketNotice } from "./BasketNotice";
@@ -23,12 +24,13 @@ export function BasketScreen() {
   const refused = useBasketChanges();
   const numbers = Object.keys(basket);
   const sales = useSalesByNumber(numbers);
+  const withOwnHold = useOwnHold();
   const now = useNow(MINUTE);
   // While an order is on its way, the goods stay as they were sent. The kg left already count that order.
   const [sent, setSent] = useState<{ groups: BasketGroup[]; changes: BasketChange[] } | null>(null);
 
   // Closed at its closing time, not some seconds later when the next answer says so. Every part sees the same.
-  const current = sales.data?.map((sale) => (now >= toMs(sale.closesAt) ? { ...sale, isOpen: false } : sale)) ?? [];
+  const current = sales.data?.map(withOwnHold).map((sale) => (now >= toMs(sale.closesAt) ? { ...sale, isOpen: false } : sale)) ?? [];
   const lowered = findLowered(basket, current);
   const live = basketGroups(withLowered(basket, lowered), current).groups;
   const closed = live.flatMap(({ sale }): BasketChange[] => (sale.isOpen ? [] : [{ reason: "SALE_CLOSED", saleNumber: sale.number }]));
@@ -71,7 +73,7 @@ export function BasketScreen() {
           changes={changes}
           shown={groups.map(({ sale }) => sale.number)}
           hasUnknown={hasUnknown}
-          orderAgain={refused.length > 0}
+          payAgain={refused.length > 0}
         />
         {numbers.length === 0 ? (
           <EmptyBasket />

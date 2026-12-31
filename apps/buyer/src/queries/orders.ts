@@ -1,11 +1,12 @@
 import { infiniteQueryOptions, queryOptions, useInfiniteQuery, useQuery, useQueryClient, type QueryClient, type QueryState } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import type { BuyerOrder, PickupCode, PlaceOrderInput } from "@agri/api";
-import { now, safeStorage } from "@agri/shared";
+import type { BuyerOrder, BuyerSale, PickupCode, PlaceOrderInput } from "@agri/api";
+import { safeStorage } from "@agri/shared";
 import { useAccess, useActionMutation } from "@/access";
 import { BUYER_ACTIONS } from "@/access/actions";
-import { LIVE } from "./live";
-import { alreadyPlaced, finishKey, inTurn, placeOrder, type Result } from "./placeOrder";
+import { followPayment } from "@/features/basket/paid";
+import { LIVE, LIVE_PAYMENT } from "./live";
+import { inTurn, placeOrder } from "./placeOrder";
 import { api, useSession } from "./session";
 
 // Orders and pickup codes stay in memory until the app closes. React Query's 5 minutes are too short:
@@ -21,7 +22,7 @@ export const orderKey = (number: string) => ["orders", number];
 // Reopening it needs a connection for the session and the order, but then no longer for the code.
 //
 // A code may only be shown with an order that the server gave to the buyer who is signed in: see usePickupCode.
-// The list of orders removes the codes of all others, such as paid orders, or those of somebody else on this phone.
+// The list of orders removes the codes of all others, such as collected orders, or those of somebody else on this phone.
 const CODES = "agri-pickup-codes";
 
 /** By order number. */
@@ -79,8 +80,6 @@ export function usePickupCode(order: BuyerOrder) {
   const { can } = useAccess();
   return useQuery({
     ...codeQuery(order.number),
-    // The order refreshes all the time and the code does not. When more goods become ready, both must show one amount.
-    select: (code) => ({ ...code, readyAmount: order.readyAmount }),
     enabled: can("order.pickupCode", { status: order.status }),
   });
 }
@@ -102,7 +101,7 @@ export const ordersQuery = infiniteQueryOptions({
     const before = copies(client);
     const { orders: answer, nextCursor } = await api.getOrders({ cursor }, { signal });
     const after = copies(client);
-    // On a slow connection a copy can be newer than this list. Then "paid" must not become "ready" again.
+    // On a slow connection a copy can be newer than this list. Then "collected" must not become "ready" again.
     const orders = answer.map((order) => {
       const copy = after.get(order.number);
       const isNewer = copy !== undefined && copy.dataUpdateCount > (before.get(order.number)?.dataUpdateCount ?? 0);
@@ -116,6 +115,7 @@ export const ordersQuery = infiniteQueryOptions({
       return order ? !hasCode(order) : isWhole;
     });
     getCodesEarly(client, orders);
+    orders.forEach(followPayment);
     // The other way round the copy must not be older than the list, above all offline.
     for (const order of orders) client.setQueryData<BuyerOrder>(orderKey(order.number), (copy) => copy && order);
     return { orders, nextCursor };
@@ -148,6 +148,9 @@ export function useOrders() {
 /**
  * B08. Shows the order from the list at once, while the newest version loads. That copy also stays when loading fails:
  * on a weak signal the pickup screen has nothing else.
+ *
+ * While the order waits for its payment it loads often, and React Query also asks at once when the buyer comes back
+ * from the payment page or the banking app.
  */
 export function useOrder(number: string) {
   const client = useQueryClient();
@@ -156,6 +159,7 @@ export function useOrder(number: string) {
     queryKey: orderKey(number),
     queryFn: async ({ signal }) => {
       const order = await api.getOrder(number, { signal });
+      followPayment(order);
       if (hasCode(order)) getCodesEarly(client, [order]);
       else forgetCodes(client, (one) => one === number);
       return order;
@@ -163,61 +167,77 @@ export function useOrder(number: string) {
     initialData: () => listed(client)?.find((order) => order.number === number),
     // As old as the list, so the newest version is asked for at once.
     initialDataUpdatedAt: () => client.getQueryState(ordersQuery.queryKey)?.dataUpdatedAt,
-    refetchInterval: LIVE,
+    refetchInterval: ({ state }) => (isWaiting(state.data) ? LIVE_PAYMENT : LIVE),
     gcTime: KEEP,
     enabled: can("order.view"),
   });
 }
 
+const isWaiting = (order: BuyerOrder | undefined) => order?.status === "awaiting_payment";
+
+/**
+ * Gives a sale back with the kg that the buyer can choose: what is left, and what the buyer's own unpaid order keeps.
+ * A new order takes the place of that one. Without this, the last goods would look sold out to the buyer who has them.
+ */
+export function useOwnHold(): (sale: BuyerSale) => BuyerSale {
+  const { can } = useAccess();
+  const { data: waiting } = useInfiniteQuery({
+    ...ordersQuery,
+    select: ({ pages }) => pages.flatMap(({ orders }) => orders).find(isWaiting),
+    refetchInterval: ({ state }) => (state.data?.pages.some(({ orders }) => orders.some(isWaiting)) ? LIVE : false),
+    enabled: can("order.view"),
+  });
+  return (sale) => {
+    const lines = waiting?.parts.find(({ saleNumber }) => saleNumber === sale.number)?.lines;
+    if (!lines) return sale;
+    const kept = (id: string) => lines.find(({ saleItemId }) => saleItemId === id)?.kg ?? 0;
+    return { ...sale, items: sale.items.map((item) => ({ ...item, leftKg: item.leftKg + kept(item.id) })) };
+  };
+}
+
 // ---------- Placing an order ----------
 
 /**
- * B06. Makes one order, and never a second one by mistake: not after a lost answer, a double tap, leaving the screen
- * or a reload. After a lost answer it sends the same again by itself, so this can take a while. NETWORK means that
- * nobody knows yet whether there is an order. Pressing Order again is always safe, also with a changed basket.
+ * B06. Keeps the goods for 10 minutes and starts the payment. The basket stays as it is: see followPayment.
+ * After a lost answer it sends the same again by itself, so this can take a while. NETWORK means that nobody knows yet
+ * whether there is an order. Pressing again is always safe, also with a changed basket.
  *
- * That press can give the order of an earlier one. The result then has `placedEarlier: true`, and `notAsSent` names
- * what the buyer changed since, which is not in that order. Open the order, and say so, such as "You already placed
- * this order at 14:05" with `placedAt`.
- *
- * After a success this form makes no other order. After it has gone away, the next press makes a new one.
+ * ORDER_PAID means that the order before this one was paid after all. Its number is in the details.
  */
 export function usePlaceOrder() {
   const client = useQueryClient();
   const { buyer } = useSession();
   // A buyer has no id here. A username starts with "@", so it is never another buyer's name.
   const who = buyer?.username ? `@${buyer.username}` : (buyer?.name ?? "");
-  const isOnScreen = useRef(false);
-  const done = useRef<{ who: string; result: Result } | null>(null);
-  useEffect(() => {
-    isOnScreen.current = true;
-    return () => {
-      // Only now. Until the form goes away the basket is still full, and its button can be pressed again.
-      // A success that came after the form went away is not here. The buyer has not seen it, so the next press gives it.
-      if (done.current) finishKey(done.current.who, done.current.result.key);
-      isOnScreen.current = false;
+  // Until the form goes away, its button can be pressed again, such as in a double tap. The same goods are one order.
+  const done = useRef<{ who: string; sent: string; order: BuyerOrder } | null>(null);
+  useEffect(
+    () => () => {
       done.current = null;
-    };
-  }, []);
-  return useActionMutation("order.place", {}, {
-    mutationFn: (input: PlaceOrderInput) => {
-      const press = { input, at: now() };
-      return inTurn(async () => {
-        if (done.current?.who === who) return alreadyPlaced(done.current.result, input);
-        const result = await placeOrder(who, press);
-        if (isOnScreen.current) done.current = { who, result };
-        return result.order;
-      });
     },
+    [],
+  );
+  return useActionMutation("order.place", {}, {
+    mutationFn: (input: PlaceOrderInput) =>
+      inTurn(async () => {
+        const sent = JSON.stringify(input);
+        if (done.current?.who === who && done.current.sent === sent) return done.current.order;
+        const order = await placeOrder(who, input);
+        done.current = { who, sent, order };
+        return order;
+      }),
     onSuccess: (order) => {
+      followPayment(order);
       client.setQueryData(orderKey(order.number), order);
-      client.setQueryData(ordersQuery.queryKey, (list) => list && {
+      // Also without a list, because useOwnHold must know at once what this order keeps. It loads again right after.
+      client.setQueryData(ordersQuery.queryKey, (list = { pages: [{ orders: [], nextCursor: null }], pageParams: [null] }) => ({
         ...list,
         pages: list.pages.map(({ orders, nextCursor }, index) => {
-          const others = orders.filter(({ number }) => number !== order.number);
+          // The server has ended an earlier order that was not paid.
+          const others = orders.filter(({ number, status }) => number !== order.number && status !== "awaiting_payment");
           return { orders: index === 0 ? [order, ...others] : others, nextCursor };
         }),
-      });
+      }));
     },
     // Also after a failure: the kg left has changed, or was out of date.
     onSettled: () => {

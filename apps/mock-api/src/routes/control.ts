@@ -1,8 +1,9 @@
-import type { BuyerSale, DropoffPoint, IsoTime, Kg, PaymentMethod, Riel } from "@agri/api";
+import type { BuyerSale, DropoffPoint, IsoTime, Kg, Riel } from "@agri/api";
 import { Hono, type Context } from "hono";
 import { getCookie } from "hono/cookie";
 import { isoTime } from "../clock";
 import { Failure, isErrorCode } from "../errors";
+import { confirmPayment, endHold, isWaiting, orderKg } from "../payments";
 import { SCENARIOS, type Scenario } from "../fixtures";
 import { itemName, readBody, type View } from "../request";
 import { photoUrl } from "../photos";
@@ -12,18 +13,20 @@ import {
   findOrder,
   findPoint,
   findSale,
+  leftKg,
   partAmount,
   partKg,
   requireStatus,
   sum,
   type State,
   type StoredMessage,
+  type StoredOrder,
   type StoredSale,
 } from "../state";
-import { buyerSale, dropoffPoint } from "../views/buyer";
+import { buyerOrder, buyerSale, dropoffPoint } from "../views/buyer";
 import { arrive } from "./deliveries";
-import { takePayment } from "./pickup";
-import { closeDueSales, closeSale } from "./sales";
+import { handOver } from "./pickup";
+import { catchUp, closeSale } from "./sales";
 
 // Test controls. They are never in a production build of an app, see "Test controls" in the README.
 // The last part is for the demo of the buyer app: what Telegram would show, and a panel that plays the staff side.
@@ -50,7 +53,7 @@ export type BotMessage = {
   at: IsoTime;
   orderNumber: string;
   buyerName: string;
-  /** Ready: what to pay now. Paid: what was paid. */
+  /** What was paid. In Ready, for the goods of this sale. */
   amount: Riel;
   kg: Kg;
 } & (
@@ -61,14 +64,14 @@ export type BotMessage = {
       dropoffPoint: DropoffPoint;
       lines: { name: string; photoUrl: string | null; kg: Kg }[];
     }
-  | { type: "paid"; method: PaymentMethod }
+  | { type: "paid" }
 );
 
 /** The same as c.var on an API request, which these addresses do not have. */
 function viewOf(c: Context): View {
   const { state } = getSession(getCookie(c, COOKIE) ?? "");
   const locale = /^\s*en\b/i.test(c.req.header("Accept-Language") ?? "") ? "en" : "km";
-  closeDueSales(state);
+  catchUp(state);
   return { state, text: (value) => value[locale] };
 }
 
@@ -78,9 +81,7 @@ function botMessage(view: View, { key, type, orderNumber, buyerId, at }: StoredM
   const id = key.slice(type.length + 1);
   const about = { id: key, at: isoTime(at), orderNumber, buyerName: findBuyer(state, buyerId).name };
   if (type === "paid") {
-    const { method, amount } = state.payments.find((payment) => payment.id === id)!;
-    const paid = order.parts.filter(({ paymentId }) => paymentId === id);
-    return { ...about, type, method, amount, kg: sum(paid, partKg) };
+    return { ...about, type, amount: sum(order.parts, partAmount), kg: orderKg(order) };
   }
   const part = order.parts.find((one) => one.id === id)!;
   const sale = findSale(state, part.saleNumber);
@@ -106,7 +107,7 @@ const localTime = (ms: number) => isoTime(ms + CAMBODIA).slice(11, 16);
 const staffAt = (state: State, pointId: string) =>
   Object.values(state.staff).find(({ pointIds }) => pointIds.includes(pointId))?.name ?? "Demo";
 
-/** Another buyer takes everything that is left, so the kg, the orders and the packs still add up. */
+/** Another buyer pays for everything that is left, so the kg, the orders and the packs still add up. */
 function sellOut(state: State, sale: StoredSale, saleItemId: string): void {
   const item = sale.items.find(({ id }) => id === saleItemId)!;
   const buyer = state.buyers.find(({ id }) => id !== DEMO_BUYER)!;
@@ -117,20 +118,35 @@ function sellOut(state: State, sale: StoredSale, saleItemId: string): void {
     pointId: state.points[0].id,
     phone: buyer.phone ?? "",
     placedAt: state.clock.now(),
+    paidAt: state.clock.now(),
+    expiresAt: state.clock.now(),
+    needsHelp: false,
     pickupToken: `mock-pickup-${number}`,
     key: null,
     parts: [
       {
         id: `op_${number}_${sale.number.slice(3)}`,
         saleNumber: sale.number,
-        status: "ordered",
-        lines: [{ saleItemId, kg: item.offeredKg - item.orderedKg, pricePerKg: item.pricePerKg }],
+        status: "paid",
+        lines: [{ saleItemId, kg: leftKg(item), pricePerKg: item.pricePerKg }],
         readyAt: null,
-        paymentId: null,
+        handoverId: null,
       },
     ],
   });
-  item.orderedKg = item.offeredKg;
+  item.orderedKg += leftKg(item);
+}
+
+function checkoutPage(order: StoredOrder): string {
+  const amount = `${sum(order.parts, partAmount).toLocaleString("en-US")} ៛`;
+  const body = isWaiting(order)
+    ? `<p>Order ${order.number}</p><p class="amount">${amount}</p><form method="post"><button>Pay</button></form>`
+    : `<p class="amount">${order.paidAt === null ? "The time is over" : "Paid"}</p><p>Go back to the app.</p>`;
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Test payment</title>
+<style>body{font:18px/1.5 sans-serif;max-width:20rem;margin:3rem auto;padding:0 1rem;text-align:center}
+.amount{font-size:2rem;font-weight:700}.test{color:#b00020}button{font:inherit;padding:.8rem 2rem;width:100%}</style>
+<h1>Test payment</h1><p class="test">This is a test. No money moves.</p>${body}</html>`;
 }
 
 export const control = new Hono()
@@ -207,7 +223,7 @@ export const control = new Hono()
     if (saleItemId !== undefined && !sale.items.some(({ id }) => id === saleItemId)) {
       throw new Failure("INVALID_INPUT", { fields: ["saleItemId"] });
     }
-    const item = sale.items.find(({ id, offeredKg, orderedKg }) => (saleItemId ?? id) === id && orderedKg < offeredKg);
+    const item = sale.items.find((one) => (saleItemId ?? one.id) === one.id && leftKg(one) > 0);
     // Nothing is left to sell out.
     if (!item) return c.json(null);
     sellOut(view.state, sale, item.id);
@@ -227,13 +243,40 @@ export const control = new Hono()
     const results = waiting.map((delivery) => arrive(state, delivery, delivery.expectedPacks, staffAt(state, delivery.pointId)));
     return c.json({ buyersNotified: sum(results, ({ buyersNotified }) => buyersNotified) });
   })
-  /** Takes the payment for everything in the order that is ready, and hands it over. */
+  /** The payment arrives. After the time is over it is a late payment, which needs help when the goods are gone. */
   .post("/pay", async (c) => {
-    const { orderNumber, method = "CASH" } = await readBody<{ orderNumber: string; method?: PaymentMethod }>(c, ["orderNumber"]);
-    if (method !== "CASH" && method !== "KHQR") throw new Failure("INVALID_INPUT", { fields: ["method"] });
-    const { state } = viewOf(c);
-    const order = findOrder(state, orderNumber);
+    const { orderNumber } = await readBody<{ orderNumber: string }>(c, ["orderNumber"]);
+    const view = viewOf(c);
+    const order = findOrder(view.state, orderNumber);
+    requireStatus(order.parts[0], "awaiting_payment", "expired");
+    confirmPayment(view.state, order);
+    return c.json({ ...buyerOrder(view, order), needsHelp: order.needsHelp });
+  })
+  /** The 10 minutes are over. */
+  .post("/expire", async (c) => {
+    const { orderNumber } = await readBody<{ orderNumber: string }>(c, ["orderNumber"]);
+    const view = viewOf(c);
+    const order = findOrder(view.state, orderNumber);
+    requireStatus(order.parts[0], "awaiting_payment");
+    endHold(view.state, order);
+    return c.json(buyerOrder(view, order));
+  })
+  /** Hands over everything in the order that is ready. */
+  .post("/hand-over", async (c) => {
+    const { orderNumber } = await readBody<{ orderNumber: string }>(c, ["orderNumber"]);
+    const view = viewOf(c);
+    const order = findOrder(view.state, orderNumber);
     const partIds = order.parts.filter(({ status }) => status === "ready_for_pickup").map(({ id }) => id);
-    if (partIds.length === 0) throw new Failure("NOT_READY");
-    return c.json(takePayment(state, order, { method, partIds, by: staffAt(state, order.pointId), key: crypto.randomUUID() }));
+    return c.json(handOver(view, order, { partIds, by: staffAt(view.state, order.pointId), key: crypto.randomUUID() }));
+  })
+  /** Where payment.checkoutUrl goes: a page that looks like nothing of a real bank. */
+  .get("/checkout/:number", (c) => {
+    const view = viewOf(c);
+    return c.html(checkoutPage(findOrder(view.state, c.req.param("number"))));
+  })
+  .post("/checkout/:number", (c) => {
+    const { state } = viewOf(c);
+    const order = findOrder(state, c.req.param("number"));
+    if (isWaiting(order)) confirmPayment(state, order);
+    return c.redirect(c.req.path, 303);
   });

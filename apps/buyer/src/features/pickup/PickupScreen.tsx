@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import type { BuyerOrder } from "@agri/api";
-import { formatKg, formatRiel } from "@agri/shared";
+import { formatKg } from "@agri/shared";
 import { Button, CheckIcon, ClockIcon, GO_BACK, Message, PullToRefresh, QueryState } from "@agri/ui";
 import { ActionLink, Can, useAccess } from "@/access";
 import { notFound } from "@/components/notFound";
@@ -50,27 +50,26 @@ export function PickupScreen() {
   );
 }
 
-/** Too early, or over. Right after paying, this takes the place of the code by itself. */
+/** Too early, or over. After staff hand over the goods, this takes the place of the code by itself. */
 function NoCode({ order }: { order: BuyerOrder }) {
   const { number, parts, status } = order;
-  const paid = parts.filter((part) => part.status === "paid");
+  const collected = parts.filter((part) => part.status === "collected");
   const link = (
     <ActionLink action="order.view" href={`/orders/${number}`} {...GO_BACK}>{t("pickup.viewOrder")}</ActionLink>
   );
   if (status === "past") {
     return <Message icon={<ClockIcon className="size-14" />} title={t("pickup.finishedTitle")} text={t("pickup.finishedText")}>{link}</Message>;
   }
-  if (paid.length === 0) {
+  if (collected.length === 0) {
     return <Message icon={<ClockIcon className="size-14" />} title={t("pickup.notReadyTitle")} text={t("pickup.notReadyText")}>{link}</Message>;
   }
-  const kg = formatKg(paid.reduce((sum, { totalKg }) => sum + totalKg, 0));
-  const total = formatRiel(paid.reduce((sum, { amount }) => sum + amount, 0));
+  const kg = formatKg(collected.reduce((sum, { totalKg }) => sum + totalKg, 0));
   return (
     <div role="status">
       <Message
         icon={<span className="flex size-16 items-center justify-center rounded-full bg-ready text-white"><CheckIcon className="size-8" /></span>}
-        title={t("pickup.paidTitle")}
-        text={[t("pickup.paidText", { kg, total }), paid.length < parts.length && t("pickup.paidMore")].filter(Boolean).join(" ")}
+        title={t("pickup.collectedTitle")}
+        text={[t("pickup.collectedText", { kg }), collected.length < parts.length && t("pickup.collectedMore")].filter(Boolean).join(" ")}
       >
         {link}
       </Message>

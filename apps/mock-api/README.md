@@ -24,7 +24,7 @@ Every other buyer in the sample data works too, such as `mealea`.
 | Request | Does |
 |---|---|
 | `GET /__mock` | Shows the scenario and the mock's time |
-| `POST /__mock/reset` `{ "scenario": "day2" }` | Loads a scenario, and stops a delay or failure. Names: `day1`, `day1-closed`, `day2`, `day2-pickup`, `day2-finish`, `empty` |
+| `POST /__mock/reset` `{ "scenario": "day2" }` | Loads a scenario, and stops a delay or failure. Names: `day1`, `paying` (order 0147 waits for its payment), `day1-closed`, `day2`, `day2-pickup`, `day2-finish`, `empty` |
 | `POST /__mock/next` `{ "status": 409, "code": "CHANGED", "details": {} }` | Makes the next API request fail once. Leave out `code` for an error that does not come from our API. Add `path` and `method` to choose the request |
 | `POST /__mock/delay` `{ "ms": 2000 }` | Slows every answer, up to a minute. `0` turns it off |
 
@@ -35,7 +35,10 @@ These play the staff side and Telegram, for the demo of the buyer app. They also
 | `POST /__mock/close-sale` `{ "saleNumber": "SO-0031" }` | Closes an open sale now. Its closing time becomes now too |
 | `POST /__mock/sell-out` `{ "saleNumber": "SO-0031", "saleItemId": "si_1" }` | Another buyer orders everything that is left of the item. Without `saleItemId` it takes the first item that has something left. Answers `null` when nothing is left |
 | `POST /__mock/arrive` `{ "saleNumber": "SO-0031", "pointId": "sen_sok" }` | Presses Arrived with every pack there. Without `pointId`, at each point that still waits. The sale must be closed |
-| `POST /__mock/pay` `{ "orderNumber": "0147", "method": "KHQR" }` | Takes the payment for everything in the order that is ready. `method` is `CASH` when it is left out |
+| `POST /__mock/pay` `{ "orderNumber": "0147" }` | The buyer's payment arrives, also when the time is over. `needsHelp` in the answer is true when the goods are gone by then |
+| `POST /__mock/expire` `{ "orderNumber": "0147" }` | Ends the time to pay now. The goods are on sale again |
+| `POST /__mock/hand-over` `{ "orderNumber": "0147" }` | Staff hand over everything in the order that is ready |
+| `GET /__mock/checkout/0147` | The page where `payment.checkoutUrl` goes, with one button that pays |
 | `POST /__mock/fail-post` `{ "saleNumber": "SO-0031" }` | The Telegram post of an opened sale did not go out: `channelPost` is `failed` until a reset |
 | `GET /__mock/channel` | The posts in the Telegram channel, newest first |
 | `GET /__mock/bot?buyer=mealea` | The messages in a buyer's chat with the bot, oldest first. Without `buyer`, Dara's. A message that failed is not there |
@@ -67,16 +70,16 @@ The apps forward `/__mock` with a rewrite. **A production build leaves it out**,
 | `sessions.ts`, `clock.ts` | One set of data and one clock for each session |
 | `photos.ts` | Uploaded photos and the photos of the sample items |
 
-**Every change is saved, and every other endpoint follows**, because the answers in `views/` are worked out from the state. An order in the buyer app takes the kg from the sale, shows in the staff app, and can be paid for after the goods have arrived.
+**Every change is saved, and every other endpoint follows**, because the answers in `views/` are worked out from the state. An order in the buyer app takes the kg from the sale, shows in the staff app, and is in the staff app once it is paid.
 
 - A sale closes by itself at its closing time, on the mock's clock. The first request after that closes it and makes its deliveries.
-- Placing an order and taking a payment need an `Idempotency-Key`. The same key gives the first answer again and changes nothing. A payment key with other goods is refused.
+- Placing an order and handing it over need an `Idempotency-Key`. The same key gives the first answer again and changes nothing. A handover key with other goods is refused.
 - Status changes follow the SRS. A step that is not allowed gives `409 INVALID_STATUS`, with the present status in `details.status`.
 - Nothing is sent to Telegram. The post of a sale counts as sent by the next request, and a bot message fails for a buyer who blocked the bot, such as Mealea.
 - Pickup codes are easy to guess, such as `mock-pickup-0147`. The real ones are random.
 - An export link works for 10 minutes on the mock's clock, and only until the server stops.
 - Nothing is written to disk. A restart of the server loses every change.
 
-`closeDueSales` and `closeSale` in `sales.ts`, `arrive` in `deliveries.ts` and `takePayment` in `pickup.ts` are also called from other files, so keep their arguments.
+`catchUp` and `closeSale` in `sales.ts`, `arrive` in `deliveries.ts` and `handOver` in `pickup.ts` are also called from other files, so keep their arguments.
 
 `contract.test.ts` calls every function of the API client and checks the answers with TypeScript. `access.test.ts` has a table of every person and endpoint.

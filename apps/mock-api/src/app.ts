@@ -15,7 +15,7 @@ import { deliveries } from "./routes/deliveries";
 import { exportFiles, exports } from "./routes/exports";
 import { items } from "./routes/items";
 import { pickup } from "./routes/pickup";
-import { closeDueSales, sales } from "./routes/sales";
+import { catchUp, sales } from "./routes/sales";
 import { getSession } from "./sessions";
 import { pointRef } from "./views/sales";
 
@@ -40,7 +40,7 @@ const withState = createMiddleware<Env>(async (c, next) => {
   const locale = /^\s*en\b/i.test(c.req.header("Accept-Language") ?? "") ? "en" : "km";
   c.set("state", state);
   c.set("text", (value) => value[locale]);
-  closeDueSales(state);
+  catchUp(state);
   await next();
 });
 

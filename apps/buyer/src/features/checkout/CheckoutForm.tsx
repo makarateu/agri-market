@@ -2,19 +2,17 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { ApiError, type BasketChange } from "@agri/api";
+import { ApiError, type BasketChange, type OrderPaid } from "@agri/api";
 import { formatRiel } from "@agri/shared";
-import { Card, GO_BACK, Notice, TextField } from "@agri/ui";
+import { GO_BACK, Notice, TextField } from "@agri/ui";
 import { ActionButton, ActionLink } from "@/access";
 import { ScreenBottom } from "@/components/ScreenBottom";
 import { applyChanges, clear, toOrderInput, type BasketGroup } from "@/features/basket/store";
 import { t } from "@/lib/i18n";
 import { usePlaceOrder } from "@/queries/orders";
-import type { PlacedOrder } from "@/queries/placeOrder";
 import { useBuyer, useDropoffPoints, useSaveBuyer } from "@/queries/session";
 import { compactPhone, isPhone, showPhone } from "./phone";
 import { PickupPoints } from "./PickupPoints";
-import { WalletIcon } from "./WalletIcon";
 
 interface Props {
   groups: BasketGroup[];
@@ -23,7 +21,7 @@ interface Props {
 }
 
 /** Why there is no order yet. "phone" stands at the field, the others above the button. */
-type Problem = "network" | "wait" | "refused" | "phone";
+type Problem = "network" | "wait" | "unavailable" | "refused" | "phone";
 
 export function CheckoutForm({ groups, onSending }: Props) {
   const router = useRouter();
@@ -61,11 +59,11 @@ export function CheckoutForm({ groups, onSending }: Props) {
   }, [locked]);
 
   // The next page takes a moment. The basket is emptied when this one goes, or "Your basket is empty" would flash.
-  const isPlaced = useRef(false);
+  const isPaid = useRef(false);
   useEffect(
     () => () => {
-      if (isPlaced.current) clear();
-      isPlaced.current = false;
+      if (isPaid.current) clear();
+      isPaid.current = false;
       setOpening(false);
       setProblem(null);
       tell(false);
@@ -88,28 +86,35 @@ export function CheckoutForm({ groups, onSending }: Props) {
     );
   }
 
-  function order() {
+  function pay() {
     setChecked({ point: true, phone: true });
     if (!point) return goTo(pointBox.current, pointBox.current?.querySelector("input"));
     if (!isPhone(phone)) return goTo(phoneField.current, phoneField.current);
     const goods = orderable.map(({ sale, lines }) => [sale.number, Object.fromEntries(lines.map(({ item, kg }) => [item.id, kg]))]);
     setProblem(null);
-    placeOrder.mutate(toOrderInput(Object.fromEntries(goods), point.id, compactPhone(phone)), { onSuccess: open, onError: explain });
+    placeOrder.mutate(toOrderInput(Object.fromEntries(goods), point.id, compactPhone(phone)), {
+      onSuccess: ({ number }) => open(`/orders/${number}/pay`),
+      onError: explain,
+    });
   }
 
-  function open(placed: PlacedOrder) {
-    isPlaced.current = true;
+  /** The basket stays below it, for a buyer who comes back without paying. */
+  function open(address: string) {
     setOpening(true);
-    // The order's own page tells what an earlier press did. There it stays until the buyer has read it.
-    const earlier = placed.placedEarlier ? `&earlier=${placed.notAsSent.join(".")}` : "";
-    router.replace(`/orders/${placed.number}?placed=1${earlier}`);
+    router.push(address);
   }
 
-  /** Never sends again by itself. The buyer looks at what changed, and presses Order again. */
+  /** Never sends again by itself. The buyer looks at what changed, and presses Pay again. */
   function explain(error: Error) {
     const { code, details } = error instanceof ApiError ? error : {};
     const { changes, fields } = Object(details) as { changes?: BasketChange[]; fields?: string[] };
     if (code === "BASKET_CHANGED" && Array.isArray(changes) && changes.length > 0) return applyChanges(changes);
+    if (code === "ORDER_PAID") {
+      // The order before this one was paid after all, so the buyer has these goods.
+      isPaid.current = true;
+      return open(`/orders/${(details as OrderPaid).orderNumber}?paid=1`);
+    }
+    if (code === "PAYMENT_UNAVAILABLE") return setProblem("unavailable");
     if (code === "NETWORK") return setProblem("network");
     if (code === "TOO_MANY_REQUESTS") return setProblem("wait");
     if (code === "INVALID_INPUT" && Array.isArray(fields) && fields.includes("phone")) {
@@ -137,13 +142,6 @@ export function CheckoutForm({ groups, onSending }: Props) {
           onChoose={choosePoint}
           error={checked.point && points.data && !point ? t("checkout.pointError") : undefined}
         />
-        <Card className="flex items-center gap-3.5 p-3.5">
-          <WalletIcon />
-          <div className="min-w-0 break-words">
-            <p className="font-semibold">{t("checkout.pay")}</p>
-            <p className="text-sm/normal text-muted">{t("checkout.payHow")}</p>
-          </div>
-        </Card>
         {/* TextField has no onBlur of its own. */}
         <div onBlur={leavePhone}>
           <TextField
@@ -159,11 +157,10 @@ export function CheckoutForm({ groups, onSending }: Props) {
           />
         </div>
       </fieldset>
-      {buyer && !buyer.canMessage && <p className="mt-3 text-sm/normal text-muted">{t("checkout.noMessage")}</p>}
       <ScreenBottom>
         {/* Next to the button that did not work, wherever the buyer has scrolled to. */}
         {problem && problem !== "phone" && <Notice tone="warning"><p>{problemText(problem)}</p></Notice>}
-        <ActionButton action="order.place" loading={busy} onClick={order}>{t("checkout.order", { total: formatRiel(total) })}</ActionButton>
+        <ActionButton action="order.place" loading={busy} onClick={pay}>{t("checkout.pay", { total: formatRiel(total) })}</ActionButton>
         {!busy && addMore}
       </ScreenBottom>
     </section>
@@ -178,5 +175,6 @@ function goTo(box: HTMLElement | null, field: HTMLElement | null | undefined) {
 
 function problemText(problem: Exclude<Problem, "phone">): string {
   if (problem === "network") return t("checkout.network");
+  if (problem === "unavailable") return t("checkout.unavailable");
   return problem === "wait" ? t("checkout.wait") : t("checkout.refused");
 }

@@ -4,7 +4,6 @@ import type {
   Item,
   Kg,
   PartStatus,
-  PaymentMethod,
   Permission,
   Riel,
   SaleDetail,
@@ -87,8 +86,10 @@ export interface StoredSaleItem {
   /** Typed for this sale only. Then the price of the item does not matter. */
   ownPrice?: Riel;
   offeredKg: Kg;
-  /** Never more than offeredKg. */
+  /** Paid. Together with heldKg never more than offeredKg. */
   orderedKg: Kg;
+  /** Kept for buyers who are paying now. */
+  heldKg: Kg;
 }
 
 // `status` is readonly in the next three, so only move() can change it.
@@ -102,12 +103,14 @@ export interface StoredSale {
   /** In Cambodia, such as "15:00". */
   closingTime: string;
   version: number;
+  /** Closed, and nobody is paying any more. Its deliveries exist from then on. */
+  final: boolean;
   /** Null for a draft. */
   channelPost: SaleDetail["channelPost"];
   items: StoredSaleItem[];
 }
 
-/** One sale at one drop-off point. Made when the sale closes. */
+/** One sale at one drop-off point. Made when the total of the sale is final. */
 export interface StoredDelivery {
   saleNumber: string;
   pointId: string;
@@ -122,14 +125,14 @@ export interface StoredDelivery {
   events: { status: DeliveryStatus; automatic: boolean; at: number; by: string }[];
 }
 
-/** The goods of one sale in an order. Each part arrives and is paid for by itself. */
+/** The goods of one sale in an order. Everything is paid at once, but each part arrives by itself. */
 export interface StoredPart {
   id: string;
   saleNumber: string;
   readonly status: PartStatus;
   lines: { saleItemId: string; kg: Kg; pricePerKg: Riel }[];
   readyAt: number | null;
-  paymentId: string | null;
+  handoverId: string | null;
 }
 
 export interface StoredOrder {
@@ -138,6 +141,12 @@ export interface StoredOrder {
   pointId: string;
   phone: string;
   placedAt: number;
+  /** Null while the buyer is paying, and when the time was over. For staff the order does not exist then. */
+  paidAt: number | null;
+  /** The payment page stops then. */
+  expiresAt: number;
+  /** Money that arrived when the goods were gone. The team has to help, and the order stays expired. */
+  needsHelp: boolean;
   /** The text in the pickup QR code. */
   pickupToken: string;
   /** Idempotency-Key. */
@@ -145,22 +154,20 @@ export interface StoredOrder {
   parts: StoredPart[];
 }
 
-/** One payment can cover parts from more than one sale. */
-export interface StoredPayment {
+/** One handover can cover parts from more than one sale. */
+export interface StoredHandover {
   id: string;
   orderNumber: string;
-  pointId: string;
-  method: PaymentMethod;
-  amount: Riel;
-  takenAt: number;
-  takenBy: string;
+  packs: number;
+  at: number;
+  by: string;
   /** Idempotency-Key. */
   key: string | null;
 }
 
 /** A message from the bot to a buyer. */
 export interface StoredMessage {
-  /** "ready:<part id>" or "paid:<payment id>". Two messages never have the same key. */
+  /** "ready:<part id>" or "paid:<order number>". Two messages never have the same key. */
   key: string;
   type: "ready" | "paid";
   buyerId: string;
@@ -182,7 +189,7 @@ export interface State {
   sales: StoredSale[];
   deliveries: StoredDelivery[];
   orders: StoredOrder[];
-  payments: StoredPayment[];
+  handovers: StoredHandover[];
   messages: StoredMessage[];
   /** For the next code or number. A deleted draft's number is not used again. */
   next: { item: number; sale: number; order: number };
@@ -207,9 +214,12 @@ const NEXT = {
     skipped: [],
   } satisfies Record<DeliveryStatus, DeliveryStatus[]>,
   part: {
-    ordered: ["ready_for_pickup"],
-    ready_for_pickup: ["paid", "not_collected"],
-    paid: [],
+    awaiting_payment: ["paid", "expired"],
+    // The money came late, but the goods are still there.
+    expired: ["paid"],
+    paid: ["ready_for_pickup"],
+    ready_for_pickup: ["collected", "not_collected"],
+    collected: [],
     not_collected: [],
   } satisfies Record<PartStatus, PartStatus[]>,
 };
@@ -247,10 +257,10 @@ export const findOrder = (state: State, number: string) => found(state.orders.fi
 export const findDelivery = (state: State, saleNumber: string, pointId: string) =>
   found(state.deliveries.find((delivery) => delivery.saleNumber === saleNumber && delivery.pointId === pointId));
 
-/** Every order part of a sale, with its order. Give a point to get only that point's. */
+/** Every paid order part of a sale, with its order. Give a point to get only that point's. */
 export const partsOfSale = (state: State, saleNumber: string, pointId?: string) =>
   state.orders
-    .filter((order) => pointId === undefined || order.pointId === pointId)
+    .filter((order) => order.paidAt !== null && (pointId === undefined || order.pointId === pointId))
     .flatMap((order) => order.parts.filter((part) => part.saleNumber === saleNumber).map((part) => ({ order, part })));
 
 // ---------- Small sums ----------
@@ -258,6 +268,8 @@ export const partsOfSale = (state: State, saleNumber: string, pointId?: string) 
 export const sum = <T>(rows: T[], value: (row: T) => number) => rows.reduce((total, row) => total + value(row), 0);
 export const partKg = (part: StoredPart): Kg => sum(part.lines, (line) => line.kg);
 export const partAmount = (part: StoredPart): Riel => sum(part.lines, (line) => line.kg * line.pricePerKg);
+
+export const leftKg = ({ offeredKg, orderedKg, heldKg }: StoredSaleItem): Kg => offeredKg - orderedKg - heldKg;
 
 /** Adds a bot message once, however often it is asked for. */
 export function addMessage(state: State, message: Omit<StoredMessage, "at" | "failed">): void {

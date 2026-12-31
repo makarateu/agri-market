@@ -8,6 +8,7 @@ export const BUYER_ACTIONS = {
   "points.view": { id: "B05", needs: "signed-in" },
   "basket.edit": { id: "on the phone only", needs: "signed-in", when: ["open"] },
   "order.place": { id: "B06", needs: "signed-in" },
+  "order.pay": { id: "the payment page", needs: "signed-in", when: ["awaiting_payment"] },
   "order.view": { id: "B07, B08", needs: "signed-in" },
   "order.pickupCode": { id: "B09", needs: "signed-in", when: ["partly_ready", "ready_for_pickup"] },
 } as const satisfies Record<string, ActionRule>;

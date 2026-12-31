@@ -2,13 +2,11 @@
   "where": "Where will you pick up?",
   "pointDetails": "{{address}}, {{hours}}",
   "pointError": "Choose a pickup point",
-  "pay": "Pay on pickup",
-  "payHow": "Cash or KHQR at the pickup point.",
+  "pay": "Pay {{total}} by KHQR",
   "phone": "Phone number",
   "phoneError": "Enter a phone number with 8 to 15 digits",
-  "noMessage": "Check My orders to see when your goods are ready.",
-  "order": "Order {{total}}",
-  "network": "No answer from the server. Check your signal, then press Order again. You will not get two orders.",
-  "wait": "Too many tries. Wait a minute, then press Order again.",
-  "refused": "Your order was not placed. Check your basket, then press Order again."
+  "network": "No answer from the server. Check your signal, then press Pay again. You will not pay twice.",
+  "wait": "Too many tries. Wait a minute, then press Pay again.",
+  "refused": "Nothing was ordered. Check your basket, then press Pay again.",
+  "unavailable": "We cannot make a KHQR code right now. Nothing was ordered. Try again in a moment."
 }

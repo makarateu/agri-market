@@ -65,8 +65,8 @@ test("the basket shows goods from two sales above the order form", async ({ page
   expect(await top("Mixed vegetables")).toBeLessThan(await top("Cucumber and pumpkin"));
   expect(await top("Cucumber and pumpkin")).toBeLessThan(await top("Where will you pick up?"));
   // The button belongs to the form, but it stays below the content.
-  await expect(page.getByRole("main").getByRole("button", { name: "Order 22,300 ៛" })).toHaveCount(0);
-  await expect(button(page, "Order 22,300 ៛")).toBeVisible();
+  await expect(page.getByRole("main").getByRole("button", { name: "Pay 22,300 ៛ by KHQR" })).toHaveCount(0);
+  await expect(button(page, "Pay 22,300 ៛ by KHQR")).toBeVisible();
 });
 
 test("a long press on the title opens the demo panel", async ({ page }) => {
@@ -163,7 +163,7 @@ test.describe("in Khmer", () => {
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     // The goods chosen in Khmer are still there. Their names come from the server, in the new language.
     await expect(page.getByRole("main").getByText("Morning glory")).toBeVisible();
-    await expect(button(page, "Order 3,000 ៛")).toBeVisible();
+    await expect(button(page, "Pay 3,000 ៛ by KHQR")).toBeVisible();
 
     await page.goto("/sales/SO-0031");
     await expect(page.getByRole("heading", { name: "Morning glory" })).toBeVisible();

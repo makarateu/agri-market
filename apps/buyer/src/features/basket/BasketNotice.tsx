@@ -13,12 +13,12 @@ interface Props {
   shown: string[];
   /** Goods went that the server does not know any more, so nobody can say which. */
   hasUnknown: boolean;
-  /** The buyer pressed Order, and has to press it again. */
-  orderAgain: boolean;
+  /** The buyer pressed Pay, and has to press it again. */
+  payAgain: boolean;
 }
 
 /** What changed in the basket without the buyer, above the goods. */
-export function BasketNotice({ changes, shown, hasUnknown, orderAgain }: Props) {
+export function BasketNotice({ changes, shown, hasUnknown, payAgain }: Props) {
   // A change has no names, and its sale may not be in the basket any more.
   const sales = useSalesByNumber([...new Set(changes.map(({ saleNumber }) => saleNumber))]);
   const lines = changes.flatMap((change) => {
@@ -45,7 +45,7 @@ export function BasketNotice({ changes, shown, hasUnknown, orderAgain }: Props) 
       <Notice tone="warning" title={hasUnknown ? t("basketGoods.changedTitle") : title(changes)}>
         {lines.map((line) => <p key={line}>{line}</p>)}
         {onlyClosed && shown.some((number) => !closedHere.includes(number)) && <p>{t("basketGoods.othersStay")}</p>}
-        {orderAgain && !onlyClosed && shown.length > 0 && <p>{t("basketGoods.orderAgain")}</p>}
+        {payAgain && !onlyClosed && shown.length > 0 && <p>{t("basketGoods.payAgain")}</p>}
       </Notice>
     </div>
   );

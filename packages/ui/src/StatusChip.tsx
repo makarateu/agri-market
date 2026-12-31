@@ -6,8 +6,10 @@ import { Chip, type Tone } from "./Chip";
 interface Statuses {
   sale: SaleStatus;
   delivery: DeliveryStatus;
-  /** An order, and the part of it from one sale. */
+  /** For buyers: an order, and the part of it from one sale. */
   order: OrderStatus | PartStatus;
+  /** For staff: the same part, seen from the side that hands it over. */
+  pickup: PartStatus;
 }
 type Kind = keyof Statuses;
 export type StatusTones = { [K in Kind]: Record<Statuses[K], Tone> };
@@ -37,12 +39,22 @@ export const statusTones: StatusTones = {
     skipped: "neutral",
   },
   order: {
-    ordered: "info",
+    awaiting_payment: "waiting",
+    expired: "neutral",
+    paid: "info",
     partly_ready: "ready",
     ready_for_pickup: "ready",
-    paid: "neutral",
+    collected: "neutral",
     not_collected: "neutral",
     past: "neutral",
+  },
+  pickup: {
+    awaiting_payment: "waiting",
+    expired: "neutral",
+    paid: "info",
+    ready_for_pickup: "ready",
+    collected: "ready",
+    not_collected: "neutral",
   },
 };
 

@@ -45,6 +45,7 @@ it("needs a colour for every status of the API", () => {
   expectTypeOf<keyof StatusTones["sale"]>().toEqualTypeOf<SaleStatus>();
   expectTypeOf<keyof StatusTones["delivery"]>().toEqualTypeOf<DeliveryStatus>();
   expectTypeOf<keyof StatusTones["order"]>().toEqualTypeOf<OrderStatus | PartStatus>();
+  expectTypeOf<keyof StatusTones["pickup"]>().toEqualTypeOf<PartStatus>();
 
   const { packing, ...others } = statusTones.delivery;
   expect(packing).toBeDefined();

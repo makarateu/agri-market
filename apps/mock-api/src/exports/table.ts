@@ -25,7 +25,9 @@ const words = {
   madeAt: "ធ្វើនៅ",
   notFinal: "ការលក់នៅបើក ដូច្នេះចំនួនទាំងនេះមិនទាន់ចុងក្រោយទេ។",
   order: "លេខ",
-  ordered: "ម៉ោង",
+  time: "ម៉ោង",
+  paidAt: "បង់ប្រាក់នៅ",
+  stillPaying: "អ្នកទិញខ្លះកំពុងបង់ប្រាក់ ដូច្នេះចំនួនទាំងនេះមិនទាន់ចុងក្រោយទេ។",
   orders: "ការបញ្ជាទិញ",
   packs: "កញ្ចប់",
   pickupDay: "ថ្ងៃមកយក",
@@ -56,8 +58,8 @@ export function exportTable(caller: View, sale: StoredSale, input: ExportInput):
     `${words.sellingDay}: ${day(sale.sellingDate)}`,
     `${words.pickupDay}: ${day(pickupDate(sale))}`,
     ...(input.type === "SORTING_LIST" ? [`${words.point}: ${pointRef(view, input.pointId).name}`] : []),
-    `${words.madeAt}: ${day(isoDate(now))}, ${words.ordered} ${clockTime.format(now)}`,
-    ...(sale.status === "open" ? [words.notFinal] : []),
+    `${words.madeAt}: ${day(isoDate(now))}, ${words.time} ${clockTime.format(now)}`,
+    ...(sale.final ? [] : [sale.status === "open" ? words.notFinal : words.stillPaying]),
   ];
 
   if (input.type === "PROVINCE_TOTAL") {
@@ -102,16 +104,16 @@ export function exportTable(caller: View, sale: StoredSale, input: ExportInput):
       { title: words.order, width: 6 },
       { title: words.buyer, width: 11 },
       { title: words.point, width: 17 },
-      { title: words.ordered, width: 7 },
+      { title: words.paidAt, width: 7 },
       { title: words.goods, width: 27 },
       { title: words.kg, width: 5, isNumber: true },
       { title: words.amount, width: 13, isNumber: true },
     ],
-    rows: rows.map(({ orderNumber, buyerName, dropoffPoint, placedAt, kg, amount }) => [
+    rows: rows.map(({ orderNumber, buyerName, dropoffPoint, paidAt, kg, amount }) => [
       orderNumber,
       buyerName,
       dropoffPoint.name,
-      clockTime.format(Date.parse(placedAt)),
+      clockTime.format(Date.parse(paidAt)),
       goods(lines.get(orderNumber) ?? []),
       kg,
       amount,

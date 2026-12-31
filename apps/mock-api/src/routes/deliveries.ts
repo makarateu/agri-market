@@ -7,14 +7,15 @@ import { addMessage, findDelivery, findSale, move, partsOfSale, requireStatus, t
 import { countBuyers, deliveryDetail, deliveryView } from "../views/deliveries";
 import { pickupSummary } from "../views/pickup";
 import { pickupDate } from "../views/sales";
+import { requireFinal } from "./sales";
 
 /** Everything Arrived does today (DELIVERY_MODE=SIMPLE). Staff press only one of them, and the others follow. */
 const STEPS = ["packing", "on_the_way", "arrived", "ready_for_pickup"] as const;
 const PRESSED = "arrived";
 
-/** A delivery is made when the sale closes. Before that, the sale has the wrong status, and nothing is missing. */
+/** A delivery is made when the total is final. Before that, the sale has the wrong status, and nothing is missing. */
 function findClosedDelivery(state: State, saleNumber: string, pointId: string): StoredDelivery {
-  requireStatus(findSale(state, saleNumber), "closed", "completed");
+  requireFinal(findSale(state, saleNumber));
   return findDelivery(state, saleNumber, pointId);
 }
 
@@ -71,13 +72,12 @@ function finish(state: State, delivery: StoredDelivery, by: string): void {
 
 function finishResult(view: View, delivery: StoredDelivery): FinishResult {
   const { state } = view;
-  const { ordersCollected, money } = pickupSummary(view, delivery);
+  const { ordersCollected } = pickupSummary(view, delivery);
   const parts = partsOfSale(state, delivery.saleNumber, delivery.pointId);
   return {
     status: delivery.status,
     ordersCollected,
     ordersNotCollected: parts.filter(({ part }) => part.status === "not_collected").length,
-    money,
     saleCompleted: findSale(state, delivery.saleNumber).status === "completed",
   };
 }

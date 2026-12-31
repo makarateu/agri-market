@@ -4,7 +4,7 @@ import { getSession } from "../sessions";
 import { findOrder } from "../state";
 import { as, control, load, outcome, request, withMockServer } from "../testing";
 
-// Placing an order (SRS 8.2) through the real API client.
+// Placing an order and paying (SRS 8.2 and 8.2a) through the real API client.
 
 withMockServer();
 beforeEach(async () => {
@@ -16,7 +16,9 @@ afterEach(() => vi.useRealTimers());
 
 const { buyer: dara } = as("dara");
 const { buyer: mealea } = as("mealea");
+const { buyer: sokun } = as("sokun");
 const { staff } = as("distributor");
+const pay = async (orderNumber: string) => (await control("pay", { orderNumber })).json();
 
 /** basket({ "SO-0031": { si_1: 2 } }) */
 const basket = (sales: Record<string, Record<string, number>>, rest: Partial<PlaceOrderInput> = {}): PlaceOrderInput => ({
@@ -47,37 +49,47 @@ async function waitUntil(time: string) {
 const refused = (code: string, details?: unknown) => expect.objectContaining({ code, ...(details !== undefined && { details }) });
 
 describe("one order over two sales", () => {
-  it("is saved, takes the goods and shows in the staff app", async () => {
+  it("keeps the goods, and shows in the staff app once it is paid", async () => {
     const before = [await left("SO-0031", "si_1"), await left("SO-0032", "si_8")];
     const order = await dara.placeOrder(SAMPLE, newKey());
     expect(order).toMatchObject({
       number: "0147",
-      status: "ordered",
+      status: "awaiting_payment",
       placedAt: "2026-12-28T04:40:00.000Z",
+      paidAt: null,
+      payment: { status: "waiting", amount: 22_300, checkoutUrl: "/__mock/checkout/0147", expiresAt: "2026-12-28T04:50:00.000Z" },
       dropoffPoint: { id: "sen_sok" },
       totalKg: 8,
       totalAmount: 22_300,
       readyKg: 0,
-      readyAmount: 0,
       parts: [
-        { saleNumber: "SO-0031", totalKg: 5, amount: 15_500, status: "ordered" },
+        { saleNumber: "SO-0031", totalKg: 5, amount: 15_500, status: "awaiting_payment" },
         // The sale's own prices, not the prices of the items.
-        { saleNumber: "SO-0032", totalKg: 3, amount: 6_800, status: "ordered" },
+        { saleNumber: "SO-0032", totalKg: 3, amount: 6_800, status: "awaiting_payment" },
       ],
     });
     expect(await dara.getOrder("0147")).toEqual(order);
     expect((await dara.getOrders()).orders[0]).toEqual(order);
     expect([await left("SO-0031", "si_1"), await left("SO-0032", "si_8")]).toEqual([before[0] - 2, before[1] - 2]);
+    expect(await staff.getSale("SO-0031")).toMatchObject({ orderedKg: 130, orderCount: 34, totalAmount: 399_000 });
+    expect((await staff.getSaleOrders("SO-0032")).orders[0].orderNumber).not.toBe("0147");
 
+    await waitUntil("11:42:00");
+    await pay("0147");
+    const paidAt = "2026-12-28T04:42:00.000Z";
+    expect(await dara.getOrder("0147")).toMatchObject({ status: "paid", paidAt, payment: { status: "paid", checkoutUrl: null }, parts: [{ status: "paid" }, { status: "paid" }] });
+    // The same goods are now sold instead of kept.
+    expect([await left("SO-0031", "si_1"), await left("SO-0032", "si_8")]).toEqual([before[0] - 2, before[1] - 2]);
     expect(await staff.getSale("SO-0031")).toMatchObject({ orderedKg: 135, orderCount: 35, totalAmount: 414_500 });
-    expect((await staff.getSaleOrders("SO-0032")).orders[0]).toMatchObject({ orderNumber: "0147", buyerName: "Dara", kg: 3, amount: 6_800 });
+    expect((await staff.getSaleOrders("SO-0032")).orders[0]).toMatchObject({ orderNumber: "0147", buyerName: "Dara", paidAt, kg: 3, amount: 6_800 });
   });
 
   it("has no pickup code before something is ready", async () => {
     await dara.placeOrder(SAMPLE, newKey());
+    await pay("0147");
     expect(await outcome(dara.getPickupCode("0147"))).toBe("409 NOT_READY");
     // The one from yesterday is ready.
-    expect(await dara.getPickupCode("0072")).toEqual({ token: "mock-pickup-0072", orderNumber: "0072", readyAmount: 3_000 });
+    expect(await dara.getPickupCode("0072")).toEqual({ token: "mock-pickup-0072", orderNumber: "0072" });
   });
 
   it("ignores a price from the browser", async () => {
@@ -90,6 +102,7 @@ describe("one order over two sales", () => {
 it("orders get the next numbers, and the newest comes first", async () => {
   const one = basket({ "SO-0031": { si_1: 1 } });
   const first = await dara.placeOrder(one, newKey());
+  await pay("0147");
   const second = await dara.placeOrder(one, newKey());
   expect([first.number, second.number]).toEqual(["0147", "0148"]);
   expect((await dara.getOrders()).orders.slice(0, 2).map(({ number }) => number)).toEqual(["0148", "0147"]);
@@ -114,6 +127,7 @@ describe("nothing is ordered", () => {
 
   it("when one sale is closed and an item of another is sold out, and both are reported", async () => {
     await mealea.placeOrder(basket({ "SO-0032": { si_7: await left("SO-0032", "si_7") } }), newKey());
+    await pay("0147");
     await waitUntil("15:40:00");
     await expectNothingOrdered(SAMPLE, {
       changes: [
@@ -145,12 +159,12 @@ it("a sale closes at its closing time, to the second", async () => {
 describe("the last kg", () => {
   it("goes to one of two buyers", async () => {
     const kg = await left("SO-0031", "si_1");
-    await mealea.placeOrder(basket({ "SO-0031": { si_1: kg - 1 } }), newKey());
+    await sokun.placeOrder(basket({ "SO-0031": { si_1: kg - 1 } }), newKey());
     const last = basket({ "SO-0031": { si_1: 1 } });
     const results = await Promise.all([dara, mealea].map((buyer) => outcome(buyer.placeOrder(last, newKey()))));
     expect(results.sort()).toEqual(["409 BASKET_CHANGED", "ok"]);
     expect(await left("SO-0031", "si_1")).toBe(0);
-    await expect(dara.placeOrder(last, newKey())).rejects.toEqual(
+    await expect(mealea.placeOrder(last, newKey())).rejects.toEqual(
       refused("BASKET_CHANGED", { changes: [{ reason: "NOT_ENOUGH_LEFT", saleNumber: "SO-0031", saleItemId: "si_1", wantedKg: 1, leftKg: 0 }] }),
     );
   });
@@ -158,12 +172,97 @@ describe("the last kg", () => {
   it("is never sold twice when many buyers order at once", async () => {
     const kg = await left("SO-0031", "si_1");
     await mealea.placeOrder(basket({ "SO-0031": { si_1: kg - 10 } }), newKey());
-    const buyers = ["dara", "sokun", "davy", "tola", "malis"].map((name) => as(name).buyer);
+    const names = [...new Set(getSession("names").state.buyers.map(({ id }) => id))].filter((name) => name !== "mealea").slice(0, 30);
     const one = basket({ "SO-0031": { si_1: 1 } });
-    const results = await Promise.all(Array.from({ length: 50 }, (_, index) => outcome(buyers[index % 5].placeOrder(one, newKey()))));
+    const results = await Promise.all(names.map((name) => outcome(as(name).buyer.placeOrder(one, newKey()))));
     expect(results.filter((result) => result === "ok")).toHaveLength(10);
     expect(await left("SO-0031", "si_1")).toBe(0);
-    expect((await staff.getOrderTotals("SO-0031")).items[0]).toMatchObject({ offeredKg: 60, orderedKg: 60 });
+    // Nobody has paid yet.
+    expect((await staff.getOrderTotals("SO-0031")).items[0]).toMatchObject({ offeredKg: 60, orderedKg: 38 });
+  });
+});
+
+describe("paying", () => {
+  const statusOf = async (number: string) => (await dara.getOrder(number)).status;
+
+  it("gives the goods back after 10 minutes, to the second", async () => {
+    const before = await left("SO-0031", "si_1");
+    await dara.placeOrder(SAMPLE, newKey());
+    await waitUntil("11:49:59");
+    expect([await statusOf("0147"), await left("SO-0031", "si_1")]).toEqual(["awaiting_payment", before - 2]);
+    await waitUntil("11:50:00");
+    expect([await statusOf("0147"), await left("SO-0031", "si_1")]).toEqual(["expired", before]);
+    expect((await dara.getOrder("0147")).payment).toMatchObject({ status: "expired", checkoutUrl: null });
+    // It leaves the list, but its own page still says what happened.
+    expect((await dara.getOrders()).orders.map(({ number }) => number)).not.toContain("0147");
+  });
+
+  it("a new order takes the place of the buyer's earlier one", async () => {
+    const kg = await left("SO-0031", "si_1");
+    const all = basket({ "SO-0031": { si_1: kg } });
+    await dara.placeOrder(all, newKey());
+    // The goods the first one keeps are not in its own way.
+    expect((await dara.placeOrder(all, newKey())).number).toBe("0148");
+    expect([await statusOf("0147"), await statusOf("0148"), await left("SO-0031", "si_1")]).toEqual(["expired", "awaiting_payment", 0]);
+    expect(await outcome(mealea.placeOrder(basket({ "SO-0031": { si_1: 1 } }), newKey()))).toBe("409 BASKET_CHANGED");
+  });
+
+  it("a basket that is refused leaves the earlier order as it is", async () => {
+    await dara.placeOrder(SAMPLE, newKey());
+    expect(await outcome(dara.placeOrder(basket({ "SO-0031": { si_1: 999 } }), newKey()))).toBe("409 BASKET_CHANGED");
+    expect(await statusOf("0147")).toBe("awaiting_payment");
+  });
+
+  it("late money still buys the goods when they are left", async () => {
+    await dara.placeOrder(SAMPLE, newKey());
+    await waitUntil("11:55:00");
+    expect(await pay("0147")).toMatchObject({ status: "paid", needsHelp: false });
+    expect((await staff.getSale("SO-0031")).orderedKg).toBe(135);
+  });
+
+  it("late money needs help when the goods are gone, or the total is final", async () => {
+    await dara.placeOrder(SAMPLE, newKey());
+    await waitUntil("11:55:00");
+    await mealea.placeOrder(basket({ "SO-0031": { si_1: await left("SO-0031", "si_1") } }), newKey());
+    expect(await pay("0147")).toMatchObject({ status: "expired", needsHelp: true });
+
+    await sokun.placeOrder(basket({ "SO-0031": { si_4: 1 } }), newKey());
+    await waitUntil("15:01:00");
+    await staff.getSale("SO-0031");
+    expect(await pay("0149")).toMatchObject({ status: "expired", needsHelp: true });
+  });
+
+  it("the total is only final after the last buyer had time to pay", async () => {
+    await waitUntil("14:55:00");
+    await dara.placeOrder(SAMPLE, newKey());
+    await waitUntil("15:00:00");
+    expect(await staff.getSale("SO-0031")).toMatchObject({ status: "closed", final: false, orderedKg: 130 });
+    expect(await staff.getOrderTotals("SO-0031")).toMatchObject({ final: false });
+    expect(await outcome(staff.getDelivery("SO-0031", "sen_sok"))).toBe("409 INVALID_STATUS");
+    expect(await outcome(staff.getSortingList("SO-0031"))).toBe("409 INVALID_STATUS");
+    await waitUntil("15:04:00");
+    await pay("0147");
+    expect(await staff.getSale("SO-0031")).toMatchObject({ final: true, orderedKg: 135 });
+    expect(await outcome(staff.getDelivery("SO-0031", "sen_sok"))).toBe("ok");
+  });
+
+  it("without a payment the total becomes final by itself", async () => {
+    await waitUntil("14:55:00");
+    await dara.placeOrder(SAMPLE, newKey());
+    await waitUntil("15:05:00");
+    expect(await staff.getSale("SO-0031")).toMatchObject({ final: true, orderedKg: 130 });
+  });
+
+  it("works on the test payment page, once", async () => {
+    await dara.placeOrder(SAMPLE, newKey());
+    const page = "/__mock/checkout/0147";
+    expect(await (await request(page)).text()).toMatch(/22,300 ៛[^]*<button>Pay/);
+    const answer = await request(page, { method: "POST" });
+    expect([answer.status, answer.headers.get("Location")]).toEqual([303, page]);
+    expect(await (await request(page)).text()).not.toMatch(/<button>/);
+    expect(await statusOf("0147")).toBe("paid");
+    // Pressed twice.
+    expect((await request(page, { method: "POST" })).status).toBe(303);
   });
 });
 

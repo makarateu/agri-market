@@ -5,6 +5,7 @@ import checkout from "./checkout.json";
 import demo from "./demo.json";
 import order from "./order.json";
 import ordersList from "./ordersList.json";
+import pay from "./pay.json";
 import pickup from "./pickup.json";
 import profile from "./profile.json";
 import sale from "./sale.json";
@@ -19,6 +20,7 @@ export const km = {
   demo,
   order,
   ordersList,
+  pay,
   pickup,
   profile,
   sale,

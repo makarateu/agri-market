@@ -10,6 +10,7 @@ import { notFound } from "@/components/notFound";
 import { Screen } from "@/components/Screen";
 import { setKg, useBasket } from "@/features/basket/store";
 import { t } from "@/lib/i18n";
+import { useOwnHold } from "@/queries/orders";
 import { useSale } from "@/queries/sales";
 import { choose, forgetChoices, useChoices } from "./choices";
 import { ClosedSale } from "./ClosedSale";
@@ -32,10 +33,11 @@ export function SaleScreen() {
   const router = useRouter();
   const now = useNow(60_000);
   const query = useSale(number);
+  const withOwnHold = useOwnHold();
   const inBasket = useBasket((basket) => basket[number]) ?? NOTHING;
   const choices = useChoices((all) => all[number]) ?? NOTHING;
 
-  const sale = query.data;
+  const sale = query.data && withOwnHold(query.data);
   const isOpen = sale !== undefined && sale.isOpen && now < toMs(sale.closesAt);
   const lines = chosenLines(sale, { ...inBasket, ...choices });
   const kg = lines.reduce((sum, line) => sum + line.kg, 0);

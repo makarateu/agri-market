@@ -2,7 +2,7 @@ import { test as base, expect, type Page } from "@playwright/test";
 import type { ErrorCode } from "@agri/api";
 
 /** Appendix C of the task list says what each one holds. */
-export type Scenario = "day1" | "day1-closed" | "day2" | "day2-pickup" | "day2-finish" | "empty";
+export type Scenario = "day1" | "paying" | "day1-closed" | "day2" | "day2-pickup" | "day2-finish" | "empty";
 
 interface Options {
   scenario: Scenario;
@@ -80,6 +80,14 @@ export async function loadScenario(page: Page, scenario: Scenario) {
 export async function failNext(page: Page, status: number, code?: ErrorCode, details?: unknown) {
   await page.context().request.post("/__mock/next", { data: { status, code, details } });
 }
+
+/** Where the buyer pays. */
+export const PAY_PAGE = /\/orders\/\d{4}\/pay$/;
+/** The number of the order in the address. */
+export const orderNumber = (page: Page) => /\/orders\/(\d{4})/.exec(page.url())![1];
+/** The money arrives, as if the buyer paid in the banking app. */
+export const payOrder = (page: Page, number = orderNumber(page)) =>
+  page.context().request.post("/__mock/pay", { data: { orderNumber: number } });
 
 /** Signs in on the welcome screen. For tests with `signedIn: false`. */
 export const signIn = (page: Page) => button(page, "Continue with Telegram").click();

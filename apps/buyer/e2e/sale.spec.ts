@@ -37,7 +37,7 @@ test("goods from a second sale keep the first sale's goods, and nothing asks abo
   await button(page, "Remove 1 kg of Pumpkin").click();
   await button(page, "Remove from basket").click();
   await page.goto("/basket");
-  await expect(button(page, "Order 15,500 ៛")).toBeVisible();
+  await expect(button(page, "Pay 15,500 ៛ by KHQR")).toBeVisible();
 });
 
 test("a sale that closes on screen shows the other open sales", async ({ page }) => {

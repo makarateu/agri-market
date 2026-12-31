@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import type { BasketChange, BuyerSale, BuyerSaleItem, Kg, PlaceOrderInput, Riel } from "@agri/api";
+import type { BasketChange, BuyerOrderPart, BuyerSale, BuyerSaleItem, Kg, PlaceOrderInput, Riel } from "@agri/api";
 import { safeStorage } from "@agri/shared";
 
 /** Sale number, then sale item id, then kg. One basket holds goods from many sales. */
@@ -118,6 +118,21 @@ export function removeUnknown(sales: BuyerSale[]): boolean {
   useBasket.setState(known, true);
   return true;
 }
+
+/** After a payment. Only what was paid for: the buyer may have added goods while paying. */
+export const takeOut = (parts: BuyerOrderPart[]) =>
+  useBasket.setState(
+    (basket) =>
+      parts.reduce(
+        (rest, { saleNumber, lines }) =>
+          lines.reduce((now, { saleItemId, kg }) => {
+            const had = now[saleNumber]?.[saleItemId];
+            return had ? withKg(now, saleNumber, saleItemId, had - kg) : now;
+          }, rest),
+        basket,
+      ),
+    true,
+  );
 
 export function clear(): void {
   useBasket.setState({}, true);

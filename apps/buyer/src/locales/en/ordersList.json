@@ -4,10 +4,11 @@
   "past": "Past",
   "line": "Order {{number}}, {{point}}, {{days}}",
   "twoDays": "{{first}} and {{last}}",
-  "toPay": "{{kg}}, pay on pickup {{total}}",
+  "toPay": "{{left}} to pay",
   "amounts": "{{kg}}, {{total}}",
   "moreFailed": "Older orders did not load.",
   "emptyTitle": "No orders yet",
   "emptyText": "Your orders appear here after you order from a sale.",
-  "seeSales": "See open sales"
+  "seeSales": "See open sales",
+  "paid": "{{kg}}, paid {{total}}"
 }

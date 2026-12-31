@@ -1,0 +1,14 @@
+{
+  "title": "Pay by KHQR",
+  "amount": "Amount to pay",
+  "summary": "{{number}}, {{kg}}",
+  "hold": "We keep your goods for 10 minutes.",
+  "timeLeft": "Time left to pay",
+  "open": "Show the KHQR code",
+  "waiting": "Waiting for your payment. This page changes by itself after you pay.",
+  "checking": "Checking your payment...",
+  "expiredTitle": "Payment time is over",
+  "expiredText": "We did not receive a payment, so the goods are on sale again. The goods you chose are still in your basket.",
+  "backToBasket": "Back to basket",
+  "seeSales": "See all sales"
+}

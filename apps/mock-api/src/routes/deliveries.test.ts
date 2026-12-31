@@ -58,7 +58,7 @@ describe("Arrived", () => {
     await sophea.arrive("SO-0031", SS, { receivedPacks: 121 });
     const statuses = (point: string) =>
       [...new Set(state.orders.filter(({ pointId }) => pointId === point).flatMap(({ parts }) => parts.filter(({ saleNumber }) => saleNumber === "SO-0031")).map(({ status }) => status))];
-    expect([statuses(SS), statuses(PP)]).toEqual([["ready_for_pickup"], ["ordered"]]);
+    expect([statuses(SS), statuses(PP)]).toEqual([["ready_for_pickup"], ["paid"]]);
     expect(await vichea.getDelivery("SO-0031", PP)).toMatchObject({ status: "waiting_goods", receivedPacks: null });
 
     const keys = readyKeys(state, "SO-0031");
@@ -103,23 +103,22 @@ describe("Arrived", () => {
 
 it("an order from two sales is partly ready until the second one arrives", async () => {
   const state = await start("day1-closed");
-  expect((await dara.getOrder("0147")).status).toBe("ordered");
+  expect((await dara.getOrder("0147")).status).toBe("paid");
   await sophea.arrive("SO-0032", SS, { receivedPacks: 1 });
   expect(await dara.getOrder("0147")).toMatchObject({
     status: "partly_ready",
     readyKg: 3,
-    readyAmount: 6_800,
     parts: [
-      { saleNumber: "SO-0031", status: "ordered", readyAt: null },
+      { saleNumber: "SO-0031", status: "paid", readyAt: null },
       { saleNumber: "SO-0032", status: "ready_for_pickup", readyAt: expect.any(String) },
     ],
   });
-  expect((await dara.getPickupCode("0147")).readyAmount).toBe(6_800);
+  expect((await dara.getPickupCode("0147")).orderNumber).toBe("0147");
   await sophea.arrive("SO-0031", SS, { receivedPacks: 121 });
-  expect(await dara.getOrder("0147")).toMatchObject({ status: "ready_for_pickup", readyKg: 8, readyAmount: 22_300 });
+  expect(await dara.getOrder("0147")).toMatchObject({ status: "ready_for_pickup", readyKg: 8 });
   // One message for each sale, not one for the order.
   const keys = state.messages.filter(({ orderNumber }) => orderNumber === "0147").map(({ key }) => key);
-  expect(keys).toEqual(["ready:op_0147_0032", "ready:op_0147_0031"]);
+  expect(keys).toEqual(["paid:0147", "ready:op_0147_0032", "ready:op_0147_0031"]);
 });
 
 describe("Finish pickup", () => {
@@ -132,13 +131,12 @@ describe("Finish pickup", () => {
       status: "finished",
       ordersCollected: 28,
       ordersNotCollected: 1,
-      money: { cash: 214_000, khqr: 147_500, total: 361_500 },
       saleCompleted: true,
     });
     expect(await sophea.getDelivery("SO-0031", SS)).toMatchObject({ status: "finished", finishedAt: expect.any(String), finishedBy: "Sophea" });
     expect(findOrder(state, "0136").parts.map(({ status }) => status)).toEqual(["not_collected"]);
     expect((await as("mealea").buyer.getOrder("0136")).status).toBe("past");
-    expect(findOrder(state, "0147").parts.map(({ status }) => status)).toEqual(["paid", "paid"]);
+    expect(findOrder(state, "0147").parts.map(({ status }) => status)).toEqual(["collected", "collected"]);
     expect(state.messages).toHaveLength(messages);
     const delivery = findDelivery(state, "SO-0031", SS);
     expect(delivery).toMatchObject({ finishedAt: expect.any(Number), finishedBy: "Sophea" });
@@ -157,7 +155,7 @@ describe("Finish pickup", () => {
     const completed = await vichea.getSales({ tab: "completed" });
     expect(completed.sales.map(({ number }) => number)).toContain("SO-0032");
     // The rest of an order in another sale is not touched.
-    expect(await dara.getOrder("0147")).toMatchObject({ status: "ordered", parts: [{ status: "ordered" }, { status: "not_collected" }] });
+    expect(await dara.getOrder("0147")).toMatchObject({ status: "paid", parts: [{ status: "paid" }, { status: "not_collected" }] });
   });
 
   it("does not wait for a point with no orders", async () => {

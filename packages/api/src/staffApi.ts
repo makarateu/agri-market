@@ -121,7 +121,7 @@ export function staffApi({ json, nothing }: Client) {
       json<ExportLink>("POST", "/staff/sales/:number/exports", { params: { number }, body, locale: "km", ...options }),
 
     // ---------- Deliveries ----------
-    /** A16. Newest sale first. Only the points this person may see. */
+    /** A16. Newest sale first, and only sales with a final total. Only the points this person may see. */
     getDeliveries: ({ finished, cursor, limit }: PageQuery & { finished?: boolean } = {}, options?: RequestOptions) =>
       json<DeliveryPage>("GET", "/staff/deliveries", { query: { finished, cursor, limit }, ...options }),
     /** A17 */
@@ -138,7 +138,7 @@ export function staffApi({ json, nothing }: Client) {
         ...options,
       }),
 
-    // ---------- Pickup and payment ----------
+    // ---------- Pickup ----------
     /** A19 */
     getPickupList: (saleNumber: string, pointId: string, { search, cursor, limit }: PageQuery & { search?: string } = {}, options?: RequestOptions) =>
       json<PickupPage>("GET", "/staff/deliveries/:saleNumber/:pointId/orders", {

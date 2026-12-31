@@ -1,8 +1,8 @@
-import { button, choose, chooseFiveKg, expect, signIn, test } from "./fixtures";
+import { button, choose, chooseFiveKg, expect, PAY_PAGE, signIn, test } from "./fixtures";
 
 test.use({ signedIn: false });
 
-test("a new buyer opens a post, takes goods from two sales, and places one order", async ({ page }) => {
+test("a new buyer opens a post, takes goods from two sales, and pays for one order", async ({ page }) => {
   await page.goto("/?startapp=SO-0031");
   await signIn(page);
   await expect(page).toHaveURL(/\/sales\/SO-0031$/);
@@ -17,8 +17,17 @@ test("a new buyer opens a post, takes goods from two sales, and places one order
   await expect(page.getByText("Total 8 kg")).toBeVisible();
   await page.getByRole("radio", { name: /Sen Sok/ }).check({ force: true });
   await page.getByLabel("Phone number").fill("012 345 678");
-  await button(page, "Order 22,300 ៛").click();
-  await expect(page).toHaveURL(/\/orders\/[^/]+\?placed=1$/);
+  await button(page, "Pay 22,300 ៛ by KHQR").click();
+  await expect(page).toHaveURL(PAY_PAGE);
+
+  // The payment page opens outside the app, and this page changes by itself.
+  const popup = page.waitForEvent("popup");
+  await button(page, "Show the KHQR code").click();
+  const checkout = await popup;
+  await checkout.getByRole("button", { name: /Pay/ }).click();
+  await checkout.close();
+  await expect(page).toHaveURL(/\/orders\/\d{4}\?paid=1$/, { timeout: 10_000 });
+  await expect(page.getByRole("heading", { name: "Payment received" })).toBeVisible();
 
   // The basket is empty now, also on the screens of both sales.
   await page.goto("/basket");

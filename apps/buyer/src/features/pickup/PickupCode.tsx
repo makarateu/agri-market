@@ -3,21 +3,21 @@
 import { QRCodeSVG } from "qrcode.react";
 import type { BuyerOrder } from "@agri/api";
 import { formatKg, formatRiel } from "@agri/shared";
-import { Card, QueryState, Row, StatusChip, WalletIcon } from "@agri/ui";
+import { Card, CheckIcon, QueryState, Row, StatusChip } from "@agri/ui";
 import { PointCard } from "@/features/order/PointCard";
 import { t } from "@/lib/i18n";
 import { usePickupCode } from "@/queries/orders";
 import { useScreenOn } from "./useScreenOn";
 
-/** What the buyer holds up at the counter. Only for goods that are ready: the others are paid for on a later visit. */
+/** What the buyer holds up at the counter. Only for goods that are ready: the others are for a later visit. */
 export function PickupCode({ order }: { order: BuyerOrder }) {
   useScreenOn();
   const query = usePickupCode(order);
   const ready = order.parts.filter(({ status }) => status === "ready_for_pickup");
-  const later = order.parts.filter(({ status }) => status === "ordered");
+  const later = order.parts.filter(({ status }) => status === "paid");
   return (
     <QueryState query={query} skeleton={["h-84", "h-19", "h-19"]}>
-      {({ token, orderNumber, readyAmount }) => (
+      {({ token, orderNumber }) => (
         // There is nothing to press here, so without a tabIndex a keyboard could not scroll to the goods.
         <div role="group" aria-label={t("pickup.title")} tabIndex={0} className="flex flex-col gap-3">
           <Card className="flex flex-col items-center p-3.5 text-center">
@@ -27,12 +27,12 @@ export function PickupCode({ order }: { order: BuyerOrder }) {
             <p className="mt-2 font-medium">{t("pickup.show")}</p>
           </Card>
           <Card className="flex flex-wrap items-center gap-x-3.5 gap-y-1 p-3.5">
-            <WalletIcon className="size-5.5 text-primary" />
+            <CheckIcon className="size-5.5 text-ready" />
             <div className="min-w-0 flex-auto">
-              <p className="font-semibold">{t("pickup.payNow")}</p>
-              <p className="text-sm/normal text-muted">{t("pickup.howToPay")}</p>
+              <p className="font-semibold">{t("pickup.alreadyPaid")}</p>
+              <p className="text-sm/normal text-muted">{t("pickup.nothingToPay")}</p>
             </div>
-            <p className="ml-auto text-[22px] leading-8 font-bold">{formatRiel(readyAmount)}</p>
+            <p className="ml-auto text-[22px] leading-8 font-bold">{formatRiel(order.totalAmount)}</p>
           </Card>
           {/* The map is the button at the bottom. */}
           <PointCard order={{ ...order, parts: ready }} withMap={false} />

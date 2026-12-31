@@ -55,7 +55,8 @@ export function saleSummary(view: View, sale: StoredSale): SaleSummary {
     buyerCount: countBuyers(state, sale.number),
     totalAmount: sum(parts, partAmount),
     orderCount: parts.length,
-    collectedCount: parts.filter((part) => part.status === "paid").length,
+    collectedCount: parts.filter((part) => part.status === "collected").length,
+    final: sale.final,
   };
 }
 
@@ -112,7 +113,7 @@ export function postPreview({ state }: View, sale: StoredSale): PostPreview {
 }
 
 export const orderTotals = (view: View, sale: StoredSale): OrderTotals => ({
-  final: sale.status !== "open",
+  final: sale.final,
   offeredKg: sum(sale.items, (item) => item.offeredKg),
   orderedKg: sum(sale.items, (item) => item.orderedKg),
   items: sale.items.map(({ id, name, offeredKg, orderedKg }) => ({
@@ -126,12 +127,12 @@ export const orderTotals = (view: View, sale: StoredSale): OrderTotals => ({
 /** Newest first. The number decides between orders of the same millisecond. */
 export const saleOrders = (view: View, sale: StoredSale): SaleOrder[] =>
   partsOfSale(view.state, sale.number)
-    .sort((a, b) => b.order.placedAt - a.order.placedAt || b.order.number.localeCompare(a.order.number))
+    .sort((a, b) => b.order.paidAt! - a.order.paidAt! || b.order.number.localeCompare(a.order.number))
     .map(({ order, part }) => ({
       orderNumber: order.number,
       buyerName: findBuyer(view.state, order.buyerId).name,
       dropoffPoint: pointRef(view, order.pointId),
-      placedAt: isoTime(order.placedAt),
+      paidAt: isoTime(order.paidAt!),
       kg: partKg(part),
       amount: partAmount(part),
     }));

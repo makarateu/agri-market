@@ -9,7 +9,10 @@ import { useOrders } from "@/queries/orders";
 import { MoreOrders } from "./MoreOrders";
 import { OrderCard } from "./OrderCard";
 
-const isPast = ({ status }: BuyerOrder) => status === "paid" || status === "past";
+const isPast = ({ status }: BuyerOrder) => status === "collected" || status === "past";
+/** Before everything else, because the time runs out. */
+const waitingFirst = (a: BuyerOrder, b: BuyerOrder) =>
+  Number(b.status === "awaiting_payment") - Number(a.status === "awaiting_payment");
 
 export function OrdersScreen() {
   const query = useOrders();
@@ -24,7 +27,7 @@ export function OrdersScreen() {
               </Message>
             ) : (
               <div className="flex flex-col gap-4">
-                <Group title={t("ordersList.current")} orders={orders.filter((order) => !isPast(order))} />
+                <Group title={t("ordersList.current")} orders={orders.filter((order) => !isPast(order)).sort(waitingFirst)} />
                 <Group title={t("ordersList.past")} orders={orders.filter(isPast)} />
                 <MoreOrders query={query} />
               </div>

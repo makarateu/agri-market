@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { as, control, load, outcome, request, withMockServer } from "../testing";
 import { arrive } from "./deliveries";
-import { takePayment } from "./pickup";
+import { handOver } from "./pickup";
 import { closeSale } from "./sales";
 
 // What these three do is tested with their own endpoints. Here it only matters that the panel calls them the right way.
@@ -11,7 +11,7 @@ vi.mock("./deliveries", async (original) => {
 });
 vi.mock("./pickup", async (original) => {
   const actual = await original<typeof import("./pickup")>();
-  return { ...actual, takePayment: vi.fn(actual.takePayment) };
+  return { ...actual, handOver: vi.fn(actual.handOver) };
 });
 vi.mock("./sales", async (original) => {
   const actual = await original<typeof import("./sales")>();
@@ -61,12 +61,16 @@ describe("the channel", () => {
 });
 
 describe("the bot", () => {
-  it("sends one Ready message for each sale, and none for placing the order", async () => {
-    await load("day1-closed");
+  it("sends one Paid message for each order, and one Ready message for each sale", async () => {
+    await load("paying");
     const about0147 = async () => (await get("bot")).filter(({ orderNumber }: { orderNumber: string }) => orderNumber === "0147");
     expect(await about0147()).toEqual([]);
+    const paid = { type: "paid", orderNumber: "0147", buyerName: "Dara", amount: 22_300, kg: 8 };
+    await press("pay", { orderNumber: "0147" });
+    expect(await about0147()).toEqual([{ ...paid, id: "paid:0147", at: "2026-12-28T04:41:00.000Z" }]);
     await load("day2-pickup");
     expect(await about0147()).toEqual([
+      { ...paid, id: "paid:0147", at: "2026-12-28T04:40:00.000Z" },
       expect.objectContaining({
         id: "ready:op_0147_0032", type: "ready", at: "2026-12-29T05:10:00.000Z", orderNumber: "0147", buyerName: "Dara",
         saleNumber: "SO-0032", saleName: "Cucumber and pumpkin", amount: 6_800, kg: 3,
@@ -83,12 +87,9 @@ describe("the bot", () => {
     ]);
   });
 
-  it("sends one Paid message for each payment, also when it covers two sales", async () => {
+  it("sends nothing at the handover", async () => {
     await load("day2-finish");
-    expect((await get("bot")).at(-1)).toEqual({
-      id: "paid:pay_0147_1", type: "paid", at: "2026-12-29T07:20:00.000Z", orderNumber: "0147", buyerName: "Dara",
-      amount: 22_300, kg: 8, method: "KHQR",
-    });
+    expect((await get("bot")).at(-1)).toMatchObject({ type: "ready" });
   });
 
   it("shows nothing to a buyer who blocked it, and can show another buyer", async () => {
@@ -165,17 +166,25 @@ describe("the demo panel", () => {
     expect(await press("arrive", { saleNumber: "SO-0030", pointId: "moon" })).toMatchObject({ status: 404 });
   });
 
-  it("takes the payment for what is ready", async () => {
+  it("makes the payment arrive, or the time run out", async () => {
+    await load("paying");
+    expect(await press("expire", { orderNumber: "0147" })).toMatchObject({ status: 200, body: { status: "expired" } });
+    expect(await press("expire", { orderNumber: "0147" })).toMatchObject({ status: 409, body: { details: { status: "expired" } } });
+    // Late, but the goods are still there.
+    expect(await press("pay", { orderNumber: "0147" })).toMatchObject({ status: 200, body: { status: "paid", needsHelp: false } });
+    expect(await press("pay", { orderNumber: "0147" })).toMatchObject({ status: 409, body: { details: { status: "paid" } } });
+  });
+
+  it("hands over what is ready", async () => {
     await load("day2");
-    expect(await press("pay", { orderNumber: "0147", method: "KHQR" })).toMatchObject({ status: 200, body: { amount: 6_800, method: "KHQR" } });
-    expect(takePayment).toHaveBeenCalledExactlyOnceWith(
+    expect(await press("hand-over", { orderNumber: "0147" })).toMatchObject({ status: 200, body: { packs: 3, collectedBy: "Sokunthea" } });
+    expect(handOver).toHaveBeenCalledExactlyOnceWith(
       expect.anything(),
       expect.objectContaining({ number: "0147" }),
-      { method: "KHQR", partIds: ["op_0147_0032"], by: "Sokunthea", key: expect.any(String) },
+      { partIds: ["op_0147_0032"], by: "Sokunthea", key: expect.any(String) },
     );
-    expect(await press("pay", { orderNumber: "0147", method: "CARD" })).toMatchObject({ status: 400 });
     await load("day1-closed");
-    expect(await press("pay", { orderNumber: "0147" })).toMatchObject({ status: 409, body: { code: "NOT_READY" } });
+    expect(await press("hand-over", { orderNumber: "0147" })).toMatchObject({ status: 409, body: { code: "NOT_READY" } });
   });
 
   it("leaves the rest of the API working", async () => {

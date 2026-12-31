@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SCENARIOS, createState, type Scenario } from "./fixtures";
-import { sum, type State } from "./state";
+import { isWaiting } from "./payments";
+import { partKg, sum, type State, type StoredOrder } from "./state";
 import { as, load, withMockServer } from "./testing";
 
 // The numbers in Appendix C of the task list, seen through the API. The screens are compared with the same numbers.
@@ -30,6 +31,7 @@ describe("day1", () => {
       buyerCount: 34,
       orderCount: 34,
       collectedCount: 0,
+      final: false,
       totalAmount: 399_000,
       sellingDate: "2026-12-28",
       pickupDate: "2026-12-29",
@@ -86,7 +88,7 @@ describe("day1", () => {
   it("gives Dara the next order number", async () => {
     expect((await dara.getOrders()).orders.map(({ number, status }) => [number, status])).toEqual([
       ["0072", "ready_for_pickup"],
-      ["0031", "paid"],
+      ["0031", "collected"],
       ["0012", "past"],
     ]);
     const items = [{ saleItemId: "si_1", kg: 2 }, { saleItemId: "si_2", kg: 1 }, { saleItemId: "si_3", kg: 2 }];
@@ -101,14 +103,26 @@ describe("day1", () => {
       },
       "key",
     );
-    expect(order).toMatchObject({ number: "0147", status: "ordered", totalKg: 8, totalAmount: 22_300 });
+    expect(order).toMatchObject({ number: "0147", status: "awaiting_payment", totalKg: 8, totalAmount: 22_300 });
   });
+});
+
+it("paying", async () => {
+  await load("paying");
+  expect(await dara.getOrder("0147")).toMatchObject({
+    status: "awaiting_payment",
+    totalKg: 8,
+    paidAt: null,
+    payment: { status: "waiting", amount: 22_300, checkoutUrl: "/__mock/checkout/0147", expiresAt: "2026-12-28T04:50:00.000Z" },
+  });
+  // Staff see the same as before the order.
+  expect(await staff.getSale("SO-0031")).toMatchObject({ orderedKg: 130, orderCount: 34, totalAmount: 399_000 });
 });
 
 it("day1-closed", async () => {
   await load("day1-closed");
   const sale = await staff.getSale("SO-0031");
-  expect(sale).toMatchObject({ status: "closed", orderedKg: 212, buyerCount: 52, orderCount: 52, totalAmount: 652_500 });
+  expect(sale).toMatchObject({ status: "closed", final: true, orderedKg: 212, buyerCount: 52, orderCount: 52, totalAmount: 652_500 });
   expect(sale.points).toEqual([
     { id: "sen_sok", name: "Sen Sok", buyerCount: 29, orderedKg: 121 },
     { id: "phnom_penh", name: "Wat Phnom", buyerCount: 23, orderedKg: 91 },
@@ -132,9 +146,8 @@ it("day2", async () => {
     totalKg: 8,
     totalAmount: 22_300,
     readyKg: 3,
-    readyAmount: 6_800,
     parts: [
-      { saleNumber: "SO-0031", status: "ordered", amount: 15_500 },
+      { saleNumber: "SO-0031", status: "paid", amount: 15_500 },
       { saleNumber: "SO-0032", status: "ready_for_pickup", amount: 6_800, readyAt: "2026-12-29T05:10:00.000Z" },
     ],
   });
@@ -144,23 +157,22 @@ it("day2-pickup", async () => {
   await load("day2-pickup");
   expect(await collected("SO-0031", "sen_sok")).toEqual(["ready_for_pickup", 12, 29]);
   const handover = await both.getHandover("sen_sok", "0147");
-  expect(handover).toMatchObject({ buyerName: "Dara", packs: 8, amount: 22_300, laterParts: [] });
+  expect(handover).toMatchObject({ buyerName: "Dara", packs: 8, laterParts: [] });
   expect(handover.parts.map(({ lines }) => lines.map(({ name, kg }) => `${name} ${kg}`))).toEqual([
     ["Morning glory 2", "Long beans 1", "Cucumber 2"],
     ["Cucumber 1", "Pumpkin 2"],
   ]);
   const { orders: rows } = await both.getPickupList("SO-0031", "sen_sok");
   expect(rows.filter(({ messageFailed }) => messageFailed)).toMatchObject([{ orderNumber: "0136", phone: expect.any(String) }]);
-  // Orders to collect come first, then the newest payment.
-  expect(rows.map(({ status }) => status)).toEqual([...Array(17).fill("ready_for_pickup"), ...Array(12).fill("paid")]);
+  // Orders to collect come first, then the last one handed over.
+  expect(rows.map(({ status }) => status)).toEqual([...Array(17).fill("ready_for_pickup"), ...Array(12).fill("collected")]);
 });
 
 it("day2-finish", async () => {
   await load("day2-finish");
   expect(await both.getPickupSummary("SO-0031", "sen_sok")).toMatchObject({
     ordersCollected: 28,
-    money: { cash: 214_000, khqr: 147_500, total: 361_500 },
-    ordersLeft: [{ orderNumber: "0136", buyerName: "Mealea", packs: 4, amount: 10_000 }],
+    ordersLeft: [{ orderNumber: "0136", buyerName: "Mealea", packs: 4 }],
   });
 });
 
@@ -181,30 +193,32 @@ describe.each(Object.keys(SCENARIOS) as Scenario[])("%s adds up", (scenario) => 
     state = createState(scenario);
   });
 
-  it("kg ordered are the kg in the orders, and never more than offered", () => {
+  it("kg ordered and held are the kg in the orders, and never more than offered", () => {
     for (const { items } of state.sales) {
-      for (const { id, orderedKg, offeredKg } of items) {
-        const lines = state.orders.flatMap(({ parts }) => parts).flatMap(({ lines }) => lines);
-        expect(orderedKg).toBe(sum(lines.filter(({ saleItemId }) => saleItemId === id), ({ kg }) => kg));
-        expect(orderedKg).toBeLessThanOrEqual(offeredKg);
+      for (const { id, orderedKg, heldKg, offeredKg } of items) {
+        const kgOf = (orders: StoredOrder[]) => {
+          const lines = orders.flatMap(({ parts }) => parts).flatMap(({ lines }) => lines);
+          return sum(lines.filter(({ saleItemId }) => saleItemId === id), ({ kg }) => kg);
+        };
+        expect(orderedKg).toBe(kgOf(state.orders.filter(({ paidAt }) => paidAt !== null)));
+        expect(heldKg).toBe(kgOf(state.orders.filter(isWaiting)));
+        expect(orderedKg + heldKg).toBeLessThanOrEqual(offeredKg);
       }
     }
   });
 
-  it("a part is paid exactly when it has a payment", () => {
-    for (const { parts } of state.orders) {
-      for (const { status, paymentId } of parts) expect(status === "paid").toBe(paymentId !== null);
-    }
-    const paid = state.orders.flatMap(({ parts }) => parts.filter(({ status }) => status === "paid"));
-    const amount = sum(paid.flatMap(({ lines }) => lines), ({ kg, pricePerKg }) => kg * pricePerKg);
-    expect(sum(state.payments, (payment) => payment.amount)).toBe(amount);
+  it("a part is collected exactly when it has a handover", () => {
+    const parts = state.orders.flatMap((order) => order.parts);
+    for (const { status, handoverId } of parts) expect(status === "collected").toBe(handoverId !== null);
+    const collected = parts.filter(({ status }) => status === "collected");
+    expect(sum(state.handovers, ({ packs }) => packs)).toBe(sum(collected, partKg));
   });
 
   it("nothing happens in the future, and ids are used once", () => {
     const now = state.clock.now();
     const times = [
       ...state.orders.map(({ placedAt }) => placedAt),
-      ...state.payments.map(({ takenAt }) => takenAt),
+      ...state.handovers.map(({ at }) => at),
       ...state.messages.map(({ at }) => at),
       ...state.deliveries.flatMap(({ events }) => events.map(({ at }) => at)),
     ];
@@ -213,7 +227,7 @@ describe.each(Object.keys(SCENARIOS) as Scenario[])("%s adds up", (scenario) => 
     expect(new Set(numbers).size).toBe(numbers.length);
     // Numbers have no gaps, so the next one is always free.
     expect(numbers.map(Number)).toEqual(numbers.map((_, index) => index + 1));
-    for (const list of [state.payments.map(({ id }) => id), state.messages.map(({ key }) => key)]) {
+    for (const list of [state.handovers.map(({ id }) => id), state.messages.map(({ key }) => key)]) {
       expect(new Set(list).size).toBe(list.length);
     }
   });

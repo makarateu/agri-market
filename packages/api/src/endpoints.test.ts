@@ -25,7 +25,7 @@ const draft: DraftInput = {
   items: [{ itemId: "it_1", offeredKg: 60 }],
 };
 const sorting: ExportInput = { type: "SORTING_LIST", format: "PDF", pointId: "sen_sok" };
-const payment: HandoverInput = { method: "KHQR", partIds: ["op_1"], expectedAmount: 15_500 };
+const parts: HandoverInput = { partIds: ["op_1"] };
 const order: PlaceOrderInput = {
   dropoffPointId: "sen_sok",
   phone: "+85512345678",
@@ -60,7 +60,7 @@ const STAFF: Row[] = [
   ["A19", "getPickupList", (o) => staff.getPickupList("SO-0031", "sen_sok", { search: "0147" }, o), "GET /staff/deliveries/SO-0031/sen_sok/orders?search=0147"],
   ["A20", "scan", (o) => staff.scan("sen_sok", { token: "abc" }, o), "POST /staff/points/sen_sok/scan", { token: "abc" }],
   ["A21", "getHandover", (o) => staff.getHandover("sen_sok", "0147", o), "GET /staff/points/sen_sok/orders/0147/handover"],
-  ["A22", "handover", (o) => staff.handover("sen_sok", "0147", payment, KEY, o), "POST /staff/points/sen_sok/orders/0147/handover", payment, KEY],
+  ["A22", "handover", (o) => staff.handover("sen_sok", "0147", parts, KEY, o), "POST /staff/points/sen_sok/orders/0147/handover", parts, KEY],
   ["A23", "getPickupSummary", (o) => staff.getPickupSummary("SO-0031", "sen_sok", o), "GET /staff/deliveries/SO-0031/sen_sok/summary"],
   ["A24", "finishPickup", (o) => staff.finishPickup("SO-0031", "sen_sok", o), "POST /staff/deliveries/SO-0031/sen_sok/finish"],
   ["—", "getProvinces", (o) => staff.getProvinces(o), "GET /staff/provinces"],
@@ -136,9 +136,9 @@ export const mustNotCompile = [
   // @ts-expect-error options are not a key
   () => buyer.placeOrder(order, {}),
   // @ts-expect-error handover needs a key
-  () => staff.handover("sen_sok", "0147", payment),
+  () => staff.handover("sen_sok", "0147", parts),
   // @ts-expect-error options are not a key
-  () => staff.handover("sen_sok", "0147", payment, {}),
+  () => staff.handover("sen_sok", "0147", parts, {}),
   // @ts-expect-error the server needs every field of a new draft
   () => staff.createDraft({ name: "បន្លែចម្រុះ" }),
   // @ts-expect-error a sorting list is for one drop-off point

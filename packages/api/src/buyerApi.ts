@@ -34,10 +34,13 @@ export function buyerApi({ json }: Client) {
       json<BuyerSale>("GET", "/buyer/sales/:number", { params: { number }, ...options }),
     /** B05 */
     getDropoffPoints: (options?: RequestOptions) => json<DropoffPoints>("GET", "/buyer/dropoff-points", options),
-    /** B06. Make the key with newKey, and keep it until the order succeeds or the basket changes. */
+    /**
+     * B06. Keeps the goods for 10 minutes and gives the payment page. Make the key with newKey for each press, and send
+     * the same one again after a lost answer. A new order ends the buyer's earlier one that is not paid.
+     */
     placeOrder: (body: PlaceOrderInput, key: string, options?: RequestOptions) =>
       json<BuyerOrder>("POST", "/buyer/orders", { body, key, ...options }),
-    /** B07. Newest first, 20 at a time when there is no limit. */
+    /** B07. Newest first, without the expired ones, 20 at a time when there is no limit. */
     getOrders: ({ cursor, limit }: PageQuery = {}, options?: RequestOptions) =>
       json<BuyerOrderPage>("GET", "/buyer/orders", { query: { cursor, limit }, ...options }),
     /** B08 */

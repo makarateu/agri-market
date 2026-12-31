@@ -1,13 +1,11 @@
 import type { Page } from "@playwright/test";
 import type { BasketChange, BuyerOrder } from "@agri/api";
-import { button, chooseFiveKg, expect, failNext, fillSampleBasket, openSale, test } from "./fixtures";
+import { button, chooseFiveKg, expect, failNext, fillSampleBasket, openSale, orderNumber, PAY_PAGE, payOrder, test } from "./fixtures";
 
 // BUYER-5
 
 const SAMPLE = { "SO-0031": { si_1: 2, si_2: 1, si_3: 2 }, "SO-0032": { si_7: 1, si_8: 2 } };
 const ORDERS = "**/api/v1/buyer/orders";
-const ORDER_PAGE = /\/orders\/\d{4}\?placed=1$/;
-const EARLIER_ORDER_PAGE = /\/orders\/\d{4}\?placed=1&earlier=(goods)?$/;
 
 async function openBasket(page: Page, goods: object = SAMPLE) {
   await page.addInitScript((goods) => {
@@ -56,7 +54,7 @@ test("BUYER-5: needs a point and a phone number, and keeps them", async ({ page 
   // Filled in from Dara's profile.
   await expect(phone).toHaveValue("012 345 678");
   await phone.fill("12");
-  await button(page, "Order 22,300 ៛").click();
+  await button(page, "Pay 22,300 ៛ by KHQR").click();
   await expect(page.getByText("Enter a phone number with 8 to 15 digits")).toBeInViewport();
   await expect(phone).toBeFocused();
   await expect(page).toHaveURL(/\/basket$/);
@@ -83,34 +81,64 @@ test("BUYER-5: a new buyer sees both errors, and goes to the first one", async (
   });
   await openBasket(page);
   const orders = await watchOrders(page);
-  await button(page, "Order 22,300 ៛").click();
+  await button(page, "Pay 22,300 ៛ by KHQR").click();
   await expect(page.getByText("Choose a pickup point")).toBeInViewport();
   await expect(page.getByText("Enter a phone number with 8 to 15 digits")).toBeAttached();
   await expect(page.getByLabel("National Bank of Cambodia (Sen Sok)")).toBeFocused();
   expect(orders.sent.count).toBe(0);
 });
 
-test("BUYER-5: an order empties the basket, and Back does not return to it", async ({ page }) => {
-  await page.goto("/sales");
+test("V4-6: the basket stays until the order is paid, also for a buyer who comes back", async ({ page }) => {
   await openSale(page);
   await chooseFiveKg(page);
-  await page.getByLabel("National Bank of Cambodia (Sen Sok)").check();
-  await page.getByLabel("Phone number").fill("012 345 678");
-  // Every text that the page shows until the order is open.
-  await page.evaluate(() => {
-    new MutationObserver(() => {
-      if (/Your basket is empty|sold out/.test(document.body.innerText)) document.documentElement.dataset.flashed = "yes";
-    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
-  });
-  await button(page, "Order 15,500 ៛").click();
-  await expect(page).toHaveURL(ORDER_PAGE);
-  await expect(page.getByText("Pay 15,500 ៛ on pickup")).toBeVisible();
-  await page.waitForTimeout(600);
-  await expect(page.locator("html[data-flashed]")).toHaveCount(0);
-  await page.goBack();
-  await expect(page).toHaveURL(/\/sales$/);
+  await button(page, "Pay 15,500 ៛ by KHQR").click();
+  await expect(page).toHaveURL(PAY_PAGE);
+  await expect(page.getByRole("heading", { name: "15,500 ៛" })).toBeVisible();
+  const first = orderNumber(page);
+
+  await page.getByRole("link", { name: "Back" }).filter({ visible: true }).click();
+  await expect(page).toHaveURL(/\/basket$/);
+  await expect(button(page, "Pay 15,500 ៛ by KHQR")).toBeEnabled();
+  await button(page, "Change quantity, Cucumber, 2 kg").click();
+  await button(page, "Add 1 kg of Cucumber").click();
+  // A new press pays for what is in the basket now, and the first order ends.
+  await button(page, "Pay 18,000 ៛ by KHQR").click();
+  await expect(page).toHaveURL(PAY_PAGE);
+  await expect(page.getByRole("heading", { name: "18,000 ៛" })).toBeVisible();
+  expect(orderNumber(page)).not.toBe(first);
+
+  await payOrder(page);
+  await expect(page).toHaveURL(/\?paid=1$/);
   await page.goto("/basket");
   await expect(page.getByText("Your basket is empty")).toBeVisible();
+});
+
+test("V4-6: a payment that arrives while the app is closed also empties the basket", async ({ page }) => {
+  await openBasket(page);
+  await button(page, "Pay 22,300 ៛ by KHQR").click();
+  await expect(page).toHaveURL(PAY_PAGE);
+  const number = orderNumber(page);
+  // Any page that is not the app.
+  await page.goto(`/__mock/checkout/${number}`);
+  await payOrder(page, number);
+  await page.goto("/basket");
+  await expect(page.getByText("Your basket is empty")).toBeVisible();
+});
+
+test("V4-6: the last goods do not look sold out to the buyer who has them", async ({ page }) => {
+  await page.goto("/sales/SO-0032");
+  const kg = Number.parseInt((await page.getByText(/^\d+ kg left$/).last().textContent())!);
+  await openBasket(page, { "SO-0032": { si_8: kg } });
+  await button(page, /^Pay/).click();
+  await expect(page).toHaveURL(PAY_PAGE);
+  await page.getByRole("link", { name: "Back" }).filter({ visible: true }).click();
+  await expect(page).toHaveURL(/\/basket$/);
+  // Longer than the time between two refreshes.
+  await page.waitForTimeout(12_000);
+  await expect(button(page, `Change quantity, Pumpkin, ${kg} kg`)).toBeEnabled();
+  await expect(page.getByText(/sold out/)).toHaveCount(0);
+  await button(page, /^Pay/).click();
+  await expect(page).toHaveURL(PAY_PAGE);
 });
 
 test("BUYER-5: buying the last goods never says that they are sold out", async ({ page }) => {
@@ -123,8 +151,8 @@ test("BUYER-5: buying the last goods never says that they are sold out", async (
       if (/sold out/.test(document.querySelector("main")!.innerText)) document.documentElement.dataset.flashed = "yes";
     }).observe(document.body, { subtree: true, childList: true, characterData: true });
   });
-  await button(page, /^Order/).click();
-  await expect(page).toHaveURL(ORDER_PAGE);
+  await button(page, /^Pay/).click();
+  await expect(page).toHaveURL(PAY_PAGE);
   await expect(page.locator("html[data-flashed]")).toHaveCount(0);
 });
 
@@ -132,44 +160,43 @@ test("BUYER-5: two quick taps make one order", async ({ page }) => {
   await fillSampleBasket(page);
   const orders = await watchOrders(page);
   await page.reload();
-  const order = button(page, "Order 22,300 ៛");
+  const order = button(page, "Pay 22,300 ៛ by KHQR");
   await expect(order).toBeEnabled();
   const before = await orders.all();
   // Both in one go, before React can lock the button.
   await order.evaluate((element: HTMLButtonElement) => { element.click(); element.click(); });
-  await expect(page).toHaveURL(ORDER_PAGE);
+  await expect(page).toHaveURL(PAY_PAGE);
   expect(await orders.all()).toHaveLength(before.length + 1);
   expect(orders.sent.keys.size).toBe(1);
 
   // The next order is a new one, with a key of its own.
+  await payOrder(page);
+  await expect(page).toHaveURL(/\?paid=1$/);
   await openSale(page, "SO-0032");
   await button(page, "Add 1 kg of Pumpkin").click();
   await button(page, /^Add to basket/).click();
-  await button(page, "Order 2,100 ៛").click();
-  await expect(page).toHaveURL(ORDER_PAGE);
+  await button(page, "Pay 2,100 ៛ by KHQR").click();
+  await expect(page).toHaveURL(PAY_PAGE);
   expect(await orders.all()).toHaveLength(before.length + 2);
   expect(orders.sent.keys.size).toBe(2);
 });
 
-test("BUYER-5: leaving while it is sent, and pressing Order again after, makes one order", async ({ page }) => {
+test("BUYER-5: leaving while it is sent, and pressing Pay again after, keeps the goods once", async ({ page }) => {
   await openBasket(page);
   const orders = await watchOrders(page);
   await page.reload();
-  await expect(button(page, "Order 22,300 ៛")).toBeEnabled();
+  await expect(button(page, "Pay 22,300 ៛ by KHQR")).toBeEnabled();
   const before = await orders.all();
   await page.context().request.post("/__mock/delay", { data: { ms: 1500 } });
   const answer = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/buyer/orders"));
-  await button(page, "Order 22,300 ៛").click();
+  await button(page, "Pay 22,300 ៛ by KHQR").click();
   await page.getByRole("link", { name: "Back" }).click();
   await expect(page).toHaveURL(/\/sales$/);
   await answer;
   await page.context().request.post("/__mock/delay", { data: { ms: 0 } });
   await page.getByRole("link", { name: /^Open basket/ }).click();
-  // Within 2 seconds of the order, the app takes this for the same press, because clocks differ a little.
-  await page.waitForTimeout(2500);
-  await button(page, "Order 22,300 ៛").click();
-  await expect(page).toHaveURL(EARLIER_ORDER_PAGE);
-  await expect(page.getByText(/^You already placed this order at/)).toBeVisible();
+  await button(page, "Pay 22,300 ៛ by KHQR").click();
+  await expect(page).toHaveURL(PAY_PAGE);
   expect(await orders.all()).toHaveLength(before.length + 1);
 });
 
@@ -177,9 +204,9 @@ test("BUYER-5: a closed sale in the basket is not in the order", async ({ page }
   await page.context().request.post("/__mock/close-sale", { data: { saleNumber: "SO-0031" } });
   await openBasket(page);
   const orders = await watchOrders(page);
-  await button(page, "Order 6,800 ៛").click();
-  await expect(page).toHaveURL(ORDER_PAGE);
-  await expect(page.getByText("6,800 ៛")).toBeVisible();
+  await button(page, "Pay 6,800 ៛ by KHQR").click();
+  await expect(page).toHaveURL(PAY_PAGE);
+  await expect(page.getByRole("heading", { name: "6,800 ៛" })).toBeVisible();
   expect(orders.sent.count).toBe(1);
 });
 
@@ -188,37 +215,36 @@ test("BUYER-5: without an open sale there is nothing to order", async ({ page })
   await page.addInitScript(() => localStorage.setItem("agri-basket-v3", JSON.stringify({ state: { "SO-0031": { si_1: 1 } }, version: 0 })));
   await page.goto("/basket");
   await expect(page.getByText("The goods from “Mixed vegetables” can no longer be ordered.")).toBeVisible();
-  await expect(button(page, /^Order/)).toHaveCount(0);
+  await expect(button(page, /^Pay/)).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Add more goods" })).toBeVisible();
 });
 
 test("BUYER-5: goods that the server does not know are taken out", async ({ page }) => {
   await openBasket(page, { "SO-0031": { si_1: 2, si_999: 1 } });
   await expect(page.getByText("Some goods are no longer sold, so we took them out of your basket.")).toBeVisible();
-  await button(page, "Order 6,000 ៛").click();
-  await expect(page).toHaveURL(ORDER_PAGE);
+  await button(page, "Pay 6,000 ៛ by KHQR").click();
+  await expect(page).toHaveURL(PAY_PAGE);
 });
 
 test.describe("when the answer is lost", () => {
   test.use({ expectedProblem: /ERR_FAILED|ERR_INTERNET_DISCONNECTED/ });
 
-  test("BUYER-5: pressing Order again gives the same order, not a second one", async ({ page }) => {
+  test("BUYER-5: pressing Pay again gives the same order, not a second one", async ({ page }) => {
     await openBasket(page);
     const orders = await watchOrders(page);
     await page.reload();
-    await expect(button(page, "Order 22,300 ៛")).toBeEnabled();
+    await expect(button(page, "Pay 22,300 ៛ by KHQR")).toBeEnabled();
     const before = await orders.all();
     // The hook sends three times by itself.
     await loseAnswers(page, 3);
-    await button(page, "Order 22,300 ៛").click();
-    await expect(page.getByText("You will not get two orders.")).toBeVisible({ timeout: 10_000 });
+    await button(page, "Pay 22,300 ៛ by KHQR").click();
+    await expect(page.getByText("You will not pay twice.")).toBeVisible({ timeout: 10_000 });
     expect(await orders.all()).toHaveLength(before.length + 1);
     await expect(page).toHaveURL(/\/basket$/);
     await expect(button(page, "Change quantity, Pumpkin, 2 kg")).toBeDisabled();
 
-    await button(page, "Order 22,300 ៛").click();
-    await expect(page).toHaveURL(EARLIER_ORDER_PAGE);
-    await expect(page.getByText(/^You already placed this order at \d\d:\d\d\.$/)).toBeVisible();
+    await button(page, "Pay 22,300 ៛ by KHQR").click();
+    await expect(page).toHaveURL(PAY_PAGE);
     const after = await orders.all();
     expect(after).toHaveLength(before.length + 1);
     expect(page.url()).toContain(after[0].number);
@@ -226,72 +252,72 @@ test.describe("when the answer is lost", () => {
     expect(orders.sent.count).toBe(4);
   });
 
-  test("BUYER-5: what the buyer changed after the lost answer is named", async ({ page }) => {
+  test("BUYER-5: a basket that changed after the lost answer is what the buyer pays for", async ({ page }) => {
     await openBasket(page, { "SO-0032": { si_8: 2 } });
     const orders = await watchOrders(page);
     await loseAnswers(page, 3);
-    await button(page, "Order 4,200 ៛").click();
-    await expect(page.getByText("You will not get two orders.")).toBeVisible({ timeout: 10_000 });
+    await button(page, "Pay 4,200 ៛ by KHQR").click();
+    await expect(page.getByText("You will not pay twice.")).toBeVisible({ timeout: 10_000 });
     // Leaving frees the goods.
     await page.getByRole("link", { name: "Add more goods" }).click();
     await page.getByRole("link", { name: /^Open basket/ }).click();
     await button(page, "Change quantity, Pumpkin, 2 kg").click();
     await button(page, "Add 1 kg of Pumpkin").click();
-    await button(page, "Order 6,300 ៛").click();
-    await expect(page).toHaveURL(EARLIER_ORDER_PAGE);
-    await expect(page.getByText(/You already placed this order at .* The goods you changed after that were not ordered\./)).toBeVisible();
-    expect(orders.sent.keys.size).toBe(1);
+    await button(page, "Pay 6,300 ៛ by KHQR").click();
+    await expect(page).toHaveURL(PAY_PAGE);
+    await expect(page.getByRole("heading", { name: "6,300 ៛" })).toBeVisible();
+    expect((await orders.all()).filter(({ status }) => status === "awaiting_payment")).toHaveLength(1);
   });
 
   test("BUYER-5: offline, the button says so at once and works again later", async ({ page, context }) => {
     await openBasket(page);
     const orders = await watchOrders(page);
     await context.setOffline(true);
-    await button(page, "Order 22,300 ៛").click();
-    await expect(page.getByText("You will not get two orders.")).toBeVisible();
+    await button(page, "Pay 22,300 ៛ by KHQR").click();
+    await expect(page.getByText("You will not pay twice.")).toBeVisible();
     await context.setOffline(false);
-    await button(page, "Order 22,300 ៛").click();
-    await expect(page).toHaveURL(ORDER_PAGE);
+    await button(page, "Pay 22,300 ៛ by KHQR").click();
+    await expect(page).toHaveURL(PAY_PAGE);
     expect(orders.sent.keys.size).toBe(1);
   });
 });
 
 test.describe("when the server refuses", () => {
-  test.use({ expectedProblem: /409|429|400/ });
+  test.use({ expectedProblem: /409|429|400|503/ });
 
   test("BUYER-5: sold out: shows what changed, and waits for another tap", async ({ page }) => {
     await openBasket(page);
     const orders = await watchOrders(page);
     await refuse(page, [{ reason: "NOT_ENOUGH_LEFT", saleNumber: "SO-0031", saleItemId: "si_1", wantedKg: 2, leftKg: 0 }]);
-    await button(page, "Order 22,300 ៛").click();
+    await button(page, "Pay 22,300 ៛ by KHQR").click();
     await expect(page.getByText("Morning glory from “Mixed vegetables” is sold out, so we took it out of your basket.")).toBeInViewport();
-    await expect(page.getByText("Check your basket, then order again.")).toBeInViewport();
-    await expect(button(page, "Order 16,300 ៛")).toBeEnabled();
+    await expect(page.getByText("Check your basket, then pay again.")).toBeInViewport();
+    await expect(button(page, "Pay 16,300 ៛ by KHQR")).toBeEnabled();
     await page.waitForTimeout(4000);
     expect(orders.sent.count).toBe(1);
-    await button(page, "Order 16,300 ៛").click();
-    await expect(page).toHaveURL(ORDER_PAGE);
+    await button(page, "Pay 16,300 ៛ by KHQR").click();
+    await expect(page).toHaveURL(PAY_PAGE);
     expect(orders.sent.count).toBe(2);
   });
 
   test("BUYER-5: less left", async ({ page }) => {
     await openBasket(page);
     await refuse(page, [{ reason: "NOT_ENOUGH_LEFT", saleNumber: "SO-0032", saleItemId: "si_8", wantedKg: 2, leftKg: 1 }]);
-    await button(page, "Order 22,300 ៛").click();
+    await button(page, "Pay 22,300 ៛ by KHQR").click();
     await expect(page.getByText("Pumpkin from “Cucumber and pumpkin”: only 1 kg left. We lowered your choice from 2 kg.")).toBeInViewport();
     await expect(button(page, "Change quantity, Pumpkin, 1 kg")).toBeEnabled();
-    await expect(button(page, "Order 20,200 ៛")).toBeEnabled();
+    await expect(button(page, "Pay 20,200 ៛ by KHQR")).toBeEnabled();
   });
 
   test("BUYER-5: one sale closed, for real, just before the tap", async ({ page }) => {
     await openBasket(page);
     const orders = await watchOrders(page);
     await page.context().request.post("/__mock/close-sale", { data: { saleNumber: "SO-0031" } });
-    await button(page, "Order 22,300 ៛").click();
+    await button(page, "Pay 22,300 ៛ by KHQR").click();
     await expect(page.getByText(/“Mixed vegetables” closed at \d\d:\d\d, so we took its goods out of your basket\./)).toBeInViewport();
     await expect(page.getByText("The goods from other sales stay in your basket.")).toBeVisible();
-    await button(page, "Order 6,800 ៛").click();
-    await expect(page).toHaveURL(ORDER_PAGE);
+    await button(page, "Pay 6,800 ៛ by KHQR").click();
+    await expect(page).toHaveURL(PAY_PAGE);
     expect(orders.sent.count).toBe(2);
   });
 
@@ -302,32 +328,70 @@ test.describe("when the server refuses", () => {
       { reason: "NOT_ENOUGH_LEFT", saleNumber: "SO-0032", saleItemId: "si_7", wantedKg: 1, leftKg: 0 },
       { reason: "NOT_ENOUGH_LEFT", saleNumber: "SO-0032", saleItemId: "si_8", wantedKg: 2, leftKg: 1 },
     ]);
-    await button(page, "Order 22,300 ៛").click();
+    await button(page, "Pay 22,300 ៛ by KHQR").click();
     const notice = page.getByRole("alert").filter({ hasText: "Your basket has changed" });
     await expect(notice).toContainText("“Mixed vegetables” closed at");
     await expect(notice).toContainText("Cucumber from “Cucumber and pumpkin” is sold out");
     await expect(notice).toContainText("only 1 kg left");
-    await expect(button(page, "Order 2,100 ៛")).toBeEnabled();
+    await expect(button(page, "Pay 2,100 ៛ by KHQR")).toBeEnabled();
   });
 
   test("BUYER-5: when nothing is left, the empty basket says why", async ({ page }) => {
     await openBasket(page, { "SO-0032": { si_8: 2 } });
     await refuse(page, [{ reason: "NOT_ENOUGH_LEFT", saleNumber: "SO-0032", saleItemId: "si_8", wantedKg: 2, leftKg: 0 }]);
-    await button(page, "Order 4,200 ៛").click();
+    await button(page, "Pay 4,200 ៛ by KHQR").click();
     await expect(page.getByText("Your basket is empty")).toBeVisible();
     await expect(page.getByText("Pumpkin from “Cucumber and pumpkin” is sold out")).toBeVisible();
+  });
+
+  test("V4-6: no KHQR code can be made", async ({ page }) => {
+    await openBasket(page);
+    const orders = await watchOrders(page);
+    await failNext(page, 503, "PAYMENT_UNAVAILABLE");
+    await button(page, "Pay 22,300 ៛ by KHQR").click();
+    await expect(page.getByText("We cannot make a KHQR code right now. Nothing was ordered. Try again in a moment.")).toBeInViewport();
+    await page.waitForTimeout(4000);
+    expect(orders.sent.count).toBe(1);
+    await button(page, "Pay 22,300 ៛ by KHQR").click();
+    await expect(page).toHaveURL(PAY_PAGE);
+  });
+
+  test("V4-6: the order before was paid after all: it opens, and the basket is empty", async ({ page }) => {
+    await openBasket(page);
+    await button(page, "Pay 22,300 ៛ by KHQR").click();
+    await expect(page).toHaveURL(PAY_PAGE);
+    const number = orderNumber(page);
+    await page.getByRole("link", { name: "Back" }).filter({ visible: true }).click();
+    // The app has not heard of the payment yet when the buyer presses.
+    let tell = () => {};
+    const told = new Promise<void>((resolve) => { tell = resolve; });
+    await page.route(/\/buyer\/orders(\/\d+)?$/, async (route) => {
+      if (route.request().method() === "GET") await told;
+      await route.continue();
+    });
+    await payOrder(page, number);
+    await page.context().request.post("/__mock/next", {
+      data: { status: 409, code: "ORDER_PAID", details: { orderNumber: number }, method: "POST", path: "/api/v1/buyer/orders" },
+    });
+    await button(page, "Pay 22,300 ៛ by KHQR").click();
+    await expect(page).toHaveURL(/paid=1$/);
+    tell();
+    await expect(page).toHaveURL(new RegExp(`/orders/${number}\\?paid=1$`));
+    await expect(page.getByRole("heading", { name: "Payment received" })).toBeVisible();
+    await page.goto("/basket");
+    await expect(page.getByText("Your basket is empty")).toBeVisible();
   });
 
   test("BUYER-5: too many tries, and a phone number that the server refuses", async ({ page }) => {
     await openBasket(page);
     await failNext(page, 429, "TOO_MANY_REQUESTS");
-    await button(page, "Order 22,300 ៛").click();
-    await expect(page.getByText("Too many tries. Wait a minute, then press Order again.")).toBeVisible();
+    await button(page, "Pay 22,300 ៛ by KHQR").click();
+    await expect(page.getByText("Too many tries. Wait a minute, then press Pay again.")).toBeVisible();
     await failNext(page, 400, "INVALID_INPUT", { fields: ["phone"] });
-    await button(page, "Order 22,300 ៛").click();
+    await button(page, "Pay 22,300 ៛ by KHQR").click();
     await expect(page.getByText("Enter a phone number with 8 to 15 digits")).toBeInViewport();
     await expect(page.getByLabel("Phone number")).toBeFocused();
-    await button(page, "Order 22,300 ៛").click();
-    await expect(page).toHaveURL(ORDER_PAGE);
+    await button(page, "Pay 22,300 ៛ by KHQR").click();
+    await expect(page).toHaveURL(PAY_PAGE);
   });
 });

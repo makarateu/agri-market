@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { requires } from "../auth";
 import { isoDate } from "../clock";
 import { Failure } from "../errors";
+import { endHold, isWaiting } from "../payments";
 import { page, pageByNumber, readBody, type Env, type View } from "../request";
 import {
   findPoint,
@@ -21,21 +22,33 @@ import { closesAt, orderTotals, postPreview, saleDetail, saleOrders, saleSummary
 // ---------- Closing (SRS 8.3) ----------
 
 /**
- * Runs before every request, so nobody ever sees an open sale after its closing time.
- * It also stands in for the worker: a sale that was just opened is in the channel by the next request.
+ * Stands in for the worker, before every request. So nobody ever sees goods kept for longer than 10 minutes, or an open
+ * sale after its closing time, and a sale that was just opened is in the channel by the next request.
  */
-export function closeDueSales(state: State): void {
+export function catchUp(state: State): void {
   const now = state.clock.now();
+  for (const order of state.orders) {
+    if (isWaiting(order) && order.expiresAt <= now) endHold(state, order);
+  }
   for (const sale of state.sales) {
     if (sale.channelPost === "pending") sale.channelPost = "sent";
     if (sale.status === "open" && closesAt(sale) <= now) closeSale(state, sale);
+    finalizeSale(state, sale);
   }
 }
 
-/** Makes one delivery for each drop-off point. Also for the demo panel (MOCK-6), which closes a sale early. */
+/** Also for the demo panel (MOCK-6), which closes a sale early. Buyers who are paying keep the rest of their time. */
 export function closeSale(state: State, sale: StoredSale): void {
   move("sale", sale, "closed");
   sale.version++;
+  finalizeSale(state, sale);
+}
+
+/** Once nobody is paying any more, the total cannot change, and each drop-off point gets a delivery (S09). */
+function finalizeSale(state: State, sale: StoredSale): void {
+  const isPaying = state.orders.some((order) => isWaiting(order) && order.parts.some(({ saleNumber }) => saleNumber === sale.number));
+  if (sale.status !== "closed" || sale.final || isPaying) return;
+  sale.final = true;
   const packs = state.points.map(({ id }) => sum(partsOfSale(state, sale.number, id), ({ part }) => partKg(part)));
   state.points.forEach(({ id }, index) =>
     state.deliveries.push({
@@ -53,6 +66,12 @@ export function closeSale(state: State, sale: StoredSale): void {
     }),
   );
   if (packs.every((count) => count === 0)) move("sale", sale, "completed");
+}
+
+/** What depends on the final total. The sale still has the right status while buyers are paying, so the answer says which. */
+export function requireFinal(sale: StoredSale): void {
+  requireStatus(sale, "closed", "completed");
+  if (!sale.final) throw new Failure("INVALID_STATUS", { status: sale.status });
 }
 
 // ---------- Drafts ----------
@@ -96,7 +115,7 @@ function toSaleItem(state: State, sale: Pick<StoredSale, "number" | "items">, in
   const { itemId, offeredKg, pricePerKg: ownPrice } = input;
   const { name, photoKey, pricePerKg } = state.items.find(({ id }) => id === itemId)!;
   const id = sale.items.find((one) => one.itemId === itemId)?.id ?? `si_${sale.number}_${itemId}`;
-  return { id, itemId, name, photoKey, pricePerKg: ownPrice ?? pricePerKg, ownPrice, offeredKg, orderedKg: 0 };
+  return { id, itemId, name, photoKey, pricePerKg: ownPrice ?? pricePerKg, ownPrice, offeredKg, orderedKg: 0, heldKg: 0 };
 }
 
 /** Leaving a field out keeps it. */
@@ -170,6 +189,7 @@ export const sales = new Hono<Env>()
       sellingDate: input.sellingDate,
       closingTime: input.closingTime,
       version: 1,
+      final: false,
       channelPost: null,
       items: input.items.map((item) => toSaleItem(state, { number, items: [] }, item)),
     };
@@ -242,7 +262,7 @@ export const sales = new Hono<Env>()
     const sale = findSale(state, c.req.param("number"));
     const pointId = c.req.query("pointId");
     if (pointId !== undefined) findPoint(state, pointId);
-    requireStatus(sale, "closed", "completed");
+    requireFinal(sale);
     const points = state.points.filter(({ id }) => (pointId ?? id) === id).map(({ id }) => sortingPoint(c.var, sale, id));
     const list: SortingList = { points: points.filter(({ packs }) => packs > 0) };
     return c.json(list);

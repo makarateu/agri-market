@@ -2,7 +2,8 @@ import type { BasketChange, PickupCode, PlaceOrderInput } from "@agri/api";
 import { Hono } from "hono";
 import { Failure } from "../errors";
 import { page, readBody, requireKey, type Env } from "../request";
-import { findOrder, findSale, partAmount, sum, type State, type StoredBuyer, type StoredOrder } from "../state";
+import { endHold, HOLD, isWaiting } from "../payments";
+import { findOrder, findSale, leftKg, type State, type StoredBuyer, type StoredOrder } from "../state";
 import { buyerOrder } from "../views/buyer";
 import { closesAt } from "../views/sales";
 
@@ -14,7 +15,7 @@ const MINUTE = 60_000;
 /** For each buyer (SRS 9.1). */
 const ORDERS_A_MINUTE = 10;
 
-/** When each buyer pressed Order in the last minute. A reset makes new buyers, so it starts again too. */
+/** When each buyer pressed Pay in the last minute. A reset makes new buyers, so it starts again too. */
 const presses = new WeakMap<StoredBuyer, number[]>();
 
 function limitOrders(state: State, buyer: StoredBuyer): void {
@@ -52,24 +53,30 @@ function checkInput(state: State, { dropoffPointId, phone, sales }: Partial<Plac
 const findSaleItem = (state: State, saleNumber: string, saleItemId: string) =>
   findSale(state, saleNumber).items.find(({ id }) => id === saleItemId)!;
 
-/** Everything that stops this order, so the buyer sees all of it at once. A closed sale is one change, whatever is in it. */
-function findChanges(state: State, sales: Basket): BasketChange[] {
+/**
+ * Everything that stops this order, so the buyer sees all of it at once. A closed sale is one change, whatever is in it.
+ * What the buyer's own earlier order keeps counts as left, because this order takes its place.
+ */
+function findChanges(state: State, sales: Basket, earlier: StoredOrder | undefined): BasketChange[] {
+  const own = new Map(earlier?.parts.flatMap(({ lines }) => lines.map(({ saleItemId, kg }) => [saleItemId, kg] as const)));
   return sales.flatMap(({ saleNumber, items }): BasketChange[] => {
     const sale = findSale(state, saleNumber);
     // Also checks the time itself, in case closing the sale is late.
     if (sale.status !== "open" || state.clock.now() >= closesAt(sale)) return [{ reason: "SALE_CLOSED", saleNumber }];
     return items.flatMap(({ saleItemId, kg }): BasketChange[] => {
-      const { offeredKg, orderedKg } = findSaleItem(state, saleNumber, saleItemId);
-      const leftKg = offeredKg - orderedKg;
-      return kg > leftKg ? [{ reason: "NOT_ENOUGH_LEFT", saleNumber, saleItemId, wantedKg: kg, leftKg }] : [];
+      const left = leftKg(findSaleItem(state, saleNumber, saleItemId)) + (own.get(saleItemId) ?? 0);
+      return kg > left ? [{ reason: "NOT_ENOUGH_LEFT", saleNumber, saleItemId, wantedKg: kg, leftKg: left }] : [];
     });
   });
 }
 
-/** All or nothing (SRS 8.2). There is no await in here, so no other order can come between the check and taking the goods. */
+/** Keeps the goods for 10 minutes, all or nothing (SRS 8.2). There is no await in here, so no other order can come in between. */
 function placeOrder(state: State, buyer: StoredBuyer, { dropoffPointId, phone, sales }: PlaceOrderInput, key: string): StoredOrder {
-  const changes = findChanges(state, sales);
+  const earlier = state.orders.find((order) => order.buyerId === buyer.id && isWaiting(order));
+  const changes = findChanges(state, sales, earlier);
+  // A basket that is refused leaves the earlier order as it is.
   if (changes.length > 0) throw new Failure("BASKET_CHANGED", { changes });
+  if (earlier) endHold(state, earlier);
 
   const number = String(state.next.order++).padStart(4, "0");
   const order: StoredOrder = {
@@ -78,21 +85,24 @@ function placeOrder(state: State, buyer: StoredBuyer, { dropoffPointId, phone, s
     pointId: dropoffPointId,
     phone,
     placedAt: state.clock.now(),
+    paidAt: null,
+    expiresAt: state.clock.now() + HOLD,
+    needsHelp: false,
     // The real one is random. This one is easy to use in a test, like the ones in the sample data.
     pickupToken: `mock-pickup-${number}`,
     key,
     parts: sales.map(({ saleNumber, items }) => ({
       id: `op_${number}_${saleNumber.slice(3)}`,
       saleNumber,
-      status: "ordered",
+      status: "awaiting_payment",
       lines: items.map(({ saleItemId, kg }) => {
         const item = findSaleItem(state, saleNumber, saleItemId);
-        item.orderedKg += kg;
+        item.heldKg += kg;
         // A price sent by the browser is ignored.
         return { saleItemId, kg, pricePerKg: item.pricePerKg };
       }),
       readyAt: null,
-      paymentId: null,
+      handoverId: null,
     })),
   };
   state.orders.push(order);
@@ -118,11 +128,11 @@ export const buyerOrders = new Hono<Env>()
     if (placed) return c.json(buyerOrder(c.var, placed));
     return c.json(buyerOrder(c.var, placeOrder(state, buyer, checkInput(state, input), key)), 201);
   })
-  // B07. Newest first.
+  // B07. Newest first. Without the expired ones, but B08 still gives them.
   .get("/orders", (c) => {
     const { state, buyer } = c.var;
     const own = state.orders
-      .filter(({ buyerId }) => buyerId === buyer.id)
+      .filter((order) => order.buyerId === buyer.id && (order.paidAt !== null || isWaiting(order)))
       .sort((a, b) => b.placedAt - a.placedAt || b.number.localeCompare(a.number));
     const { rows, nextCursor } = page(c, own, ({ number }) => Number(number), 20);
     return c.json({ orders: rows.map((order) => buyerOrder(c.var, order)), nextCursor });
@@ -134,8 +144,7 @@ export const buyerOrders = new Hono<Env>()
   // B09
   .get("/orders/:number/pickup-code", (c) => {
     const order = findOwnOrder(c.var.state, c.var.buyer, c.req.param("number"));
-    const ready = order.parts.filter(({ status }) => status === "ready_for_pickup");
-    if (ready.length === 0) throw new Failure("NOT_READY");
-    const code: PickupCode = { token: order.pickupToken, orderNumber: order.number, readyAmount: sum(ready, partAmount) };
+    if (!order.parts.some(({ status }) => status === "ready_for_pickup")) throw new Failure("NOT_READY");
+    const code: PickupCode = { token: order.pickupToken, orderNumber: order.number };
     return c.json(code);
   });

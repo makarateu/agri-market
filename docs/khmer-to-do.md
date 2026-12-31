@@ -187,23 +187,26 @@ To change one, open `apps/<staff or buyer>/src/locales/km/<file>.json` and chang
 | `basketGoods` | `onlyLeft` | Only {{kg}} left | នៅសល់ {{kg}} |
 | `basketGoods` | `ranOut` | {{product}} from “{{sale}}” is sold out, so we took it out of your basket. | {{product}}ពី «{{sale}}» អស់ហើយ ដូច្នេះយើងបានដកវាចេញ។ |
 | `basketGoods` | `lowered` | {{product}} from “{{sale}}”: only {{left}} left. We lowered your choice from {{wanted}}. | {{product}}ពី «{{sale}}» ឥឡូវនៅសល់ {{left}}។ អ្នកបានជ្រើស {{wanted}} ដូច្នេះយើងបានបន្ថយ។ |
-| `checkout` | `noMessage` | Check My orders to see when your goods are ready. | សូមមើលក្នុង «ការបញ្ជាទិញរបស់ខ្ញុំ» ដើម្បីដឹងថាទំនិញអាចមកយកបានឬនៅ។ |
-| `checkout` | `network` | No answer from the server. Check your signal, then press Order again. You will not get two orders. | យើងមិនទទួលបានចម្លើយទេ។ សូមពិនិត្យអ៊ីនធឺណិត រួចចុច «បញ្ជាទិញ» ម្ដងទៀត។ អ្នកនឹងមិនបញ្ជាទិញពីរដងទេ។ |
-| `checkout` | `wait` | Too many tries. Wait a minute, then press Order again. | អ្នកបានព្យាយាមច្រើនដងពេក។ សូមរង់ចាំមួយនាទី រួចចុច «បញ្ជាទិញ» ម្ដងទៀត។ |
-| `checkout` | `refused` | Your order was not placed. Check your basket, then press Order again. | ការបញ្ជាទិញមិនបានសម្រេចទេ។ សូមពិនិត្យកន្ត្រក រួចចុច «បញ្ជាទិញ» ម្ដងទៀត។ |
-| `order` | `somePaid` | {{count}} of {{all}} sales paid | បានបង់ប្រាក់ {{count}} ក្នុង {{all}} ការលក់ |
+| `basketGoods` | `payAgain` | Check your basket, then pay again. | សូមពិនិត្យកន្ត្រក រួចបង់ប្រាក់ម្ដងទៀត។ |
+| `checkout` | `network` | No answer from the server. Check your signal, then press Pay again. You will not pay twice. | យើងមិនទទួលបានចម្លើយទេ។ សូមពិនិត្យអ៊ីនធឺណិត រួចចុច «បង់ប្រាក់» ម្ដងទៀត។ អ្នកនឹងមិនបង់ប្រាក់ពីរដងទេ។ |
+| `checkout` | `wait` | Too many tries. Wait a minute, then press Pay again. | អ្នកបានព្យាយាមច្រើនដងពេក។ សូមរង់ចាំមួយនាទី រួចចុច «បង់ប្រាក់» ម្ដងទៀត។ |
+| `checkout` | `refused` | Nothing was ordered. Check your basket, then press Pay again. | មិនទាន់មានការបញ្ជាទិញទេ។ សូមពិនិត្យកន្ត្រក រួចចុច «បង់ប្រាក់» ម្ដងទៀត។ |
+| `checkout` | `pay` | Pay {{total}} by KHQR | បង់ប្រាក់ {{total}} តាមរយៈ KHQR |
+| `checkout` | `unavailable` | We cannot make a KHQR code right now. Nothing was ordered. Try again in a moment. | ឥឡូវនេះយើងមិនអាចបង្កើតកូដ KHQR បានទេ។ មិនទាន់មានការបញ្ជាទិញទេ។ សូមព្យាយាមម្ដងទៀតបន្តិចទៀត។ |
 | `order` | `notCollected` | Not collected | មិនបានមកយក |
-| `order` | `placedEarlier` | You already placed this order at {{time}}. | អ្នកបានបញ្ជាទិញនេះរួចហើយ នៅ{{time}}។ |
-| `order` | `goodsNotSent` | The goods you changed after that were not ordered. | ទំនិញដែលអ្នកបានប្ដូរក្រោយមក មិនបានបញ្ជាទិញទេ។ |
-| `order` | `pointNotSent` | It has the pickup point you chose before. | ការបញ្ជាទិញនេះប្រើចំណុចទទួលទំនិញដែលអ្នកបានជ្រើសពីមុន។ |
-| `order` | `phoneNotSent` | It has the phone number you entered before. | ការបញ្ជាទិញនេះប្រើលេខទូរស័ព្ទដែលអ្នកបានបញ្ចូលពីមុន។ |
+| `order` | `paid` | Paid | បានបង់ប្រាក់ |
+| `order` | `readyNow` | Ready now: {{ready}} of {{all}} | អាចយកឥឡូវ {{ready}} ក្នុង {{all}} |
+| `order` | `showAtPickup` | Show your code at pickup | បង្ហាញកូដរបស់អ្នកពេលមកយក |
+| `order` | `someCollected` | {{count}} of {{all}} sales collected | បានទទួល {{count}} ក្នុង {{all}} ការលក់ |
+| `order` | `paidWith` | {{when}}, by KHQR | {{when}}, តាម KHQR |
+| `order` | `partlyReady` | You can pick up what is ready now. Or wait and pick up everything at once. | អ្នកអាចមកយកទំនិញដែលរួចមុន ឬរង់ចាំយកទាំងអស់ម្ដង។ |
 | `ordersList` | `moreFailed` | Older orders did not load. | មិនអាចបង្ហាញការបញ្ជាទិញចាស់ៗបានទេ។ |
-| `pickup` | `payNow` | Pay now | បង់ប្រាក់ឥឡូវ |
-| `pickup` | `howToPay` | Cash or KHQR | សាច់ប្រាក់ ឬ KHQR |
-| `pickup` | `later` | Not here yet: {{sales}}. You pay for that when it arrives. | មិនទាន់មកដល់៖ {{sales}}។ អ្នកនឹងបង់ប្រាក់ពេលទំនិញមកដល់។ |
-| `pickup` | `paidTitle` | Paid | បានបង់ប្រាក់ |
-| `pickup` | `paidText` | You paid {{total}} for {{kg}}. | អ្នកបានបង់ {{total}} សម្រាប់ {{kg}}។ |
-| `pickup` | `paidMore` | We are still waiting for your other goods. | ទំនិញផ្សេងទៀតរបស់អ្នកមិនទាន់មកដល់ទេ។ |
+| `ordersList` | `paid` | {{kg}}, paid {{total}} | {{kg}}, បានបង់ {{total}} |
+| `ordersList` | `toPay` | {{left}} to pay | ដើម្បីបង់ប្រាក់ {{left}} |
+| `pickup` | `later` | Not here yet: {{sales}}. It is already paid. | មិនទាន់មកដល់៖ {{sales}}។ ទំនិញនេះបានបង់ប្រាក់រួចហើយ។ |
+| `pickup` | `collectedTitle` | Collected | បានទទួលទំនិញ |
+| `pickup` | `collectedText` | You collected {{kg}}. | អ្នកបានទទួល {{kg}}។ |
+| `pickup` | `collectedMore` | We are still waiting for your other goods. | ទំនិញផ្សេងទៀតរបស់អ្នកមិនទាន់មកដល់ទេ។ |
 | `profile` | `messagesOn` | Turn on messages | បើកការទទួលសារ |
 | `profile` | `messagesWhy` | We tell you when your goods are ready | យើងនឹងប្រាប់អ្នក ពេលទំនិញអាចមកយកបាន |
 | `profile` | `phoneNotSaved` | Your phone number was not saved. Check your signal, then try again. | លេខទូរស័ព្ទមិនបានរក្សាទុកទេ។ សូមពិនិត្យអ៊ីនធឺណិត រួចព្យាយាមម្ដងទៀត។ |
@@ -220,3 +223,7 @@ To change one, open `apps/<staff or buyer>/src/locales/km/<file>.json` and chang
 | `session` | `messagesNotSaved` | Messages are not on yet. Turn them on in your profile. | មិនទាន់បានបើកការទទួលសារទេ។ សូមបើកក្នុងប្រវត្តិរូបរបស់អ្នក។ |
 | `session` | `failed` | We could not sign you in | មិនអាចចូលប្រើបានទេ |
 | `session` | `title` | Natural vegetables from the community | បន្លែធម្មជាតិពីសហគមន៍ |
+| `pay` | `summary` | {{number}}, {{kg}} | លេខ {{number}}, {{kg}} |
+| `pay` | `timeLeft` | Time left to pay | ពេលនៅសល់សម្រាប់បង់ប្រាក់ |
+| `pay` | `open` | Show the KHQR code | បង្ហាញកូដ KHQR |
+| `pay` | `checking` | Checking your payment... | កំពុងពិនិត្យការបង់ប្រាក់... |
