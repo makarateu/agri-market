@@ -121,10 +121,30 @@ test.describe("an order that is paid already", () => {
 
 test.describe("in Telegram", () => {
   test.use({ telegram: `${telegramApp("ios")} window.Telegram.WebApp.openLink = (url) => { window.opened = url; };` });
-  test("the payment page can also open in the browser, with its whole address", async ({ page }) => {
+  test("the popup stays clear of Telegram's own buttons", async ({ page }) => {
     await page.goto("/orders/0147/pay");
+    // As on an iPhone in full screen.
+    await page.addStyleTag({ content: ":root { --tg-safe-area-inset-top: 54px; --tg-content-safe-area-inset-top: 46px; --tg-safe-area-inset-bottom: 34px; }" });
     await button(page, "Show the KHQR code").click();
-    await button(page, "Open in browser").click();
-    expect(await page.evaluate(() => (window as unknown as { opened: string }).opened)).toMatch(/^http:\/\/[^/]+\/__mock\/checkout\/0147$/);
+    const sheet = page.getByRole("dialog", { name: "Pay by KHQR" });
+    const close = sheet.getByRole("button", { name: "Close", exact: true });
+    await expect(page.locator("dialog[open]:not([data-opening])")).toBeVisible();
+    expect((await close.boundingBox())!.y).toBeGreaterThanOrEqual(100);
+    const box = (await sheet.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(844 - 34);
+    await close.click();
+    await expect(sheet).toHaveCount(0);
+  });
+
+  test("in Telegram Web, which is a page around the app, the payment page opens outside", async ({ page }) => {
+    await page.goto("/__mock/checkout/0147");
+    await page.evaluate(() => {
+      document.body.innerHTML = '<iframe src="/orders/0147/pay" width="360" height="700"></iframe>';
+    });
+    const app = page.frameLocator("iframe");
+    await app.getByRole("button", { name: "Show the KHQR code" }).click();
+    await expect(app.getByRole("dialog")).toHaveCount(0);
+    const opened = await app.locator("body").evaluate(() => (window as unknown as { opened: string }).opened);
+    expect(opened).toMatch(/^http:\/\/[^/]+\/__mock\/checkout\/0147$/);
   });
 });

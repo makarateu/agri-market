@@ -226,5 +226,4 @@ To change one, open `apps/<staff or buyer>/src/locales/km/<file>.json` and chang
 | `pay` | `summary` | {{number}}, {{kg}} | លេខ {{number}}, {{kg}} |
 | `pay` | `timeLeft` | Time left to pay | ពេលនៅសល់សម្រាប់បង់ប្រាក់ |
 | `pay` | `open` | Show the KHQR code | បង្ហាញកូដ KHQR |
-| `pay` | `openInBrowser` | Open in browser | បើកក្នុងកម្មវិធីរុករក |
 | `pay` | `checking` | Checking your payment... | កំពុងពិនិត្យការបង់ប្រាក់... |

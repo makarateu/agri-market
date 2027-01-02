@@ -1,7 +1,6 @@
 import { useEffect, useEffectEvent, useRef } from "react";
-import { Button, Sheet } from "@agri/ui";
+import { Sheet } from "@agri/ui";
 import { t } from "@/lib/i18n";
-import { openLink } from "@/lib/telegram";
 
 interface Props {
   open: boolean;
@@ -30,11 +29,13 @@ export function CheckoutSheet({ open, url, onClose }: Props) {
 
   return (
     <Sheet popup open={open} title={t("pay.title")} onClose={onClose}>
-      <iframe ref={frame} src={url} title={t("pay.title")} className="block h-[min(100dvh-11rem,640px)] w-full border-0" />
-      {/* Saving the code, or going to a bank's app, may only work there. */}
-      <div className="p-3">
-        <Button variant="secondary" onClick={() => openLink(url)}>{t("pay.openInBrowser")}</Button>
-      </div>
+      <iframe
+        ref={frame}
+        src={url}
+        title={t("pay.title")}
+        // The rest is for the close button, and some space below.
+        className="block h-[min(100dvh-var(--safe-top)-var(--safe-bottom)-4.5rem,690px)] w-full border-0"
+      />
     </Sheet>
   );
 }
