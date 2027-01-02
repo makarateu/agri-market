@@ -13,6 +13,7 @@ import { ScreenBottom } from "@/components/ScreenBottom";
 import { t } from "@/lib/i18n";
 import { openLink } from "@/lib/telegram";
 import { useOrder } from "@/queries/orders";
+import { canShowCheckout, CheckoutSheet } from "./CheckoutSheet";
 
 const SKELETON = ["h-56", "h-12"];
 
@@ -52,6 +53,9 @@ function Waiting({ order: { number, totalKg, payment } }: { order: BuyerOrder })
   const { amount, checkoutUrl, expiresAt } = payment;
   const left = toMs(expiresAt) - useNow();
   const hasTime = left > 0;
+  const [isOpen, setIsOpen] = useState(false);
+  // The address of the mock API has no website in it.
+  const url = checkoutUrl && new URL(checkoutUrl, window.location.href).href;
   return (
     <>
       <Card className="flex flex-col items-center p-5 text-center">
@@ -69,14 +73,14 @@ function Waiting({ order: { number, totalKg, payment } }: { order: BuyerOrder })
       </Card>
       <p role="status" className="mt-4 text-center text-muted">{t(hasTime ? "pay.waiting" : "pay.checking")}</p>
       {/* Money that is sent now would arrive too late. */}
-      {hasTime && checkoutUrl && (
+      {hasTime && url && (
         <ScreenBottom>
-          {/* The address of the mock API has no website in it. */}
-          <ActionButton action="order.pay" status="awaiting_payment" loading={false} onClick={() => openLink(new URL(checkoutUrl, window.location.href).href)}>
+          <ActionButton action="order.pay" status="awaiting_payment" loading={false} onClick={() => (canShowCheckout() ? setIsOpen(true) : openLink(url))}>
             {t("pay.open")}
           </ActionButton>
         </ScreenBottom>
       )}
+      {url && <CheckoutSheet open={isOpen && hasTime} url={url} onClose={() => setIsOpen(false)} />}
     </>
   );
 }

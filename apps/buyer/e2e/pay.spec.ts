@@ -8,16 +8,43 @@ const PAID = /\/orders\/0147\?paid=1$/;
 
 test.use({ scenario: "paying" });
 
-test("shows the amount and the time left, and opens the payment page outside the app", async ({ page }) => {
+test("shows the amount and the time left, and opens the payment page on top of the app", async ({ page }) => {
   await page.goto("/orders/0147/pay");
   await expect(page.getByRole("heading", { name: "22,300 ៛" })).toBeVisible();
   await expect(page.getByText("0147, 8 kg")).toBeVisible();
   await expect(page.getByRole("timer")).toHaveText(/^[89]:\d\d$/);
   await expect(page.getByText("We keep your goods for 10 minutes.")).toBeVisible();
-  const popup = page.waitForEvent("popup");
   await button(page, "Show the KHQR code").click();
-  await expect(await popup).toHaveURL(/\/__mock\/checkout\/0147$/);
+  const sheet = page.getByRole("dialog", { name: "Pay by KHQR" });
+  const frame = sheet.locator("iframe");
+  await expect(frame).toBeVisible();
+  await expect(frame).toHaveAttribute("src", /\/__mock\/checkout\/0147$/);
+  await expect(frame.contentFrame().getByText("0147").first()).toBeVisible();
+  // The phone's back button closes only the sheet.
+  await page.goBack();
+  await expect(sheet).toHaveCount(0);
   await expect(page).toHaveURL(/\/orders\/0147\/pay$/);
+  // The payment page can ask to close too, and nobody else can.
+  await button(page, "Show the KHQR code").click();
+  await expect(frame).toBeVisible();
+  await page.evaluate(() => window.postMessage({ type: "CLOSE" }, "*"));
+  await page.waitForTimeout(500);
+  await expect(frame).toBeVisible();
+  await frame.contentFrame().locator("body").evaluate(() => window.parent.postMessage({ type: "CLOSE" }, "*"));
+  await expect(sheet).toHaveCount(0);
+});
+
+test("a payment while the payment page is open goes on to the order", async ({ page }) => {
+  await page.goto("/orders");
+  await page.getByRole("link", { name: /Order 0147,/ }).click();
+  await button(page, "Show the KHQR code").click();
+  await expect(page.locator("iframe")).toBeVisible();
+  await payOrder(page);
+  await expect(page).toHaveURL(PAID, { timeout: 6_000 });
+  await expect(page.getByRole("heading", { name: "Payment received" })).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/orders$/);
 });
 
 test("a payment opens the order, and Back does not return here", async ({ page }) => {
@@ -91,9 +118,10 @@ test.describe("an order that is paid already", () => {
 
 test.describe("in Telegram", () => {
   test.use({ telegram: `${telegramApp("ios")} window.Telegram.WebApp.openLink = (url) => { window.opened = url; };` });
-  test("the payment page opens outside the mini app, with its whole address", async ({ page }) => {
+  test("the payment page can also open in the browser, with its whole address", async ({ page }) => {
     await page.goto("/orders/0147/pay");
     await button(page, "Show the KHQR code").click();
+    await button(page, "Open in browser").click();
     expect(await page.evaluate(() => (window as unknown as { opened: string }).opened)).toMatch(/^http:\/\/[^/]+\/__mock\/checkout\/0147$/);
   });
 });
