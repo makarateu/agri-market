@@ -5,7 +5,7 @@ import { Button, Card, CheckRow, Sheet, TextField } from "../src";
 import { Example } from "./Example";
 import { KHMER, LONG_KHMER, PHOTO } from "./samples";
 
-type Name = "short" | "long" | "text" | "fields" | "drawer";
+type Name = "short" | "long" | "text" | "fields" | "drawer" | "popup";
 
 export function SheetGallery() {
   const [open, setOpen] = useState<Name | null>(null);
@@ -20,6 +20,7 @@ export function SheetGallery() {
     ["text", "Long text"],
     ["fields", "Fields, and a sheet over it"],
     ["drawer", "Drawer"],
+    ["popup", "Popup"],
   ];
   return (
     <Example name="Swipe down, tap outside, or go back to close">
@@ -43,6 +44,7 @@ export function SheetGallery() {
       </Sheet>
       <Sheet open={over} title="ម៉ោងបិទ" onClose={() => setOver(false)}><Button onClick={() => setOver(false)}>បិទ</Button></Sheet>
       <Sheet drawer open={open === "drawer"} title="ម៉ឺនុយ" onClose={close}>{cards}</Sheet>
+      <Sheet popup open={open === "popup"} title="ម៉ោងបិទ" onClose={close}><p className="p-8">{KHMER}</p></Sheet>
     </Example>
   );
 }

@@ -12,7 +12,7 @@ interface Props {
 /** The gateway only lets our own website show its page, so not when we are inside a page ourselves, as in Telegram Web. */
 export const canShowCheckout = () => window.self === window.top;
 
-/** The gateway's payment page, on top of the app. It never says that an order is paid: only our server does. */
+/** The gateway's payment page, in a popup on top of the app. It never says that an order is paid: only our server does. */
 export function CheckoutSheet({ open, url, onClose }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const onMessage = useEffectEvent(({ origin, source, data }: MessageEvent) => {
@@ -29,10 +29,12 @@ export function CheckoutSheet({ open, url, onClose }: Props) {
   }, [open]);
 
   return (
-    <Sheet open={open} title={t("pay.title")} onClose={onClose}>
-      <iframe ref={frame} src={url} title={t("pay.title")} className="h-[62dvh] w-full shrink-0 rounded-button border-0" />
+    <Sheet popup open={open} title={t("pay.title")} onClose={onClose}>
+      <iframe ref={frame} src={url} title={t("pay.title")} className="block h-[min(100dvh-11rem,640px)] w-full border-0" />
       {/* Saving the code, or going to a bank's app, may only work there. */}
-      <Button variant="secondary" onClick={() => openLink(url)}>{t("pay.openInBrowser")}</Button>
+      <div className="p-3">
+        <Button variant="secondary" onClick={() => openLink(url)}>{t("pay.openInBrowser")}</Button>
+      </div>
     </Sheet>
   );
 }

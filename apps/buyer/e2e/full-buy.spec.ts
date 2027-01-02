@@ -20,12 +20,11 @@ test("a new buyer opens a post, takes goods from two sales, and pays for one ord
   await button(page, "Pay 22,300 ៛ by KHQR").click();
   await expect(page).toHaveURL(PAY_PAGE);
 
-  // The payment page opens outside the app, and this page changes by itself.
-  const popup = page.waitForEvent("popup");
+  // The payment page opens on top of the app, and the screen below changes by itself.
   await button(page, "Show the KHQR code").click();
-  const checkout = await popup;
-  await checkout.getByRole("button", { name: /Pay/ }).click();
-  await checkout.close();
+  // Taps do nothing while it opens.
+  await expect(page.locator("dialog[open]:not([data-opening])")).toBeVisible();
+  await page.locator("iframe").contentFrame().getByRole("button", { name: /Pay/ }).click();
   await expect(page).toHaveURL(/\/orders\/\d{4}\?paid=1$/, { timeout: 10_000 });
   await expect(page.getByRole("heading", { name: "Payment received" })).toBeVisible();
 

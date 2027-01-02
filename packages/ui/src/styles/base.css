@@ -88,10 +88,12 @@
   animation: sheet-close 250ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 .sheet::backdrop,
+.popup::backdrop,
 .drawer::backdrop {
   animation: fade 250ms;
 }
 .sheet[data-closing]::backdrop,
+.popup[data-closing]::backdrop,
 .drawer[data-closing]::backdrop {
   animation: fade-close 250ms forwards;
 }
@@ -100,6 +102,25 @@
 }
 @keyframes sheet-close {
   to { transform: translateY(100%); }
+}
+
+/* A popup grows a little in the middle of the screen. */
+.popup {
+  margin: auto;
+  width: min(100% - 2rem, 398px);
+  max-width: none;
+  max-height: none;
+  background: transparent;
+  animation: popup 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.popup[data-closing] {
+  animation: popup-close 200ms forwards;
+}
+@keyframes popup {
+  from { transform: scale(0.95); opacity: 0; }
+}
+@keyframes popup-close {
+  to { transform: scale(0.95); opacity: 0; }
 }
 
 /* A message comes up from the bottom. */

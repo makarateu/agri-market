@@ -38,11 +38,13 @@ interface Props {
   onClose: () => void;
   /** Slides in from the right at full height, instead of up from the bottom. */
   drawer?: boolean;
+  /** A card in the middle, with a close button above its corner. Only screen readers get the title. */
+  popup?: boolean;
   children: ReactNode;
 }
 
 /**
- * A bottom sheet or side drawer. It closes with a swipe down, a tap outside, Escape and the phone's back button.
+ * A bottom sheet, side drawer or popup. It closes with a swipe down (only the bottom sheet), a tap outside, Escape and the phone's back button.
  * router.back() while it is open closes only the sheet.
  * Its children exist only while it is open, so they start fresh each time. Keep what must stay in the screen.
  */
@@ -58,7 +60,7 @@ interface FrameProps extends Props {
 }
 
 /** For ConfirmSheet. On the native dialog element, which keeps the focus inside. */
-export function SheetFrame({ open, title, onClose, drawer = false, children, footer, locked = false }: FrameProps) {
+export function SheetFrame({ open, title, onClose, drawer = false, popup = false, children, footer, locked = false }: FrameProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const limit = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -79,7 +81,7 @@ export function SheetFrame({ open, title, onClose, drawer = false, children, foo
   const leave = useEffectEvent(() => {
     if (open) onClose();
   });
-  useSheetSwipe(ref, { enabled: open && !drawer, isLocked: () => locked, onAway: close });
+  useSheetSwipe(ref, { enabled: open && !drawer && !popup, isLocked: () => locked, onAway: close });
 
   useEffect(() => {
     const dialog = ref.current;
@@ -158,7 +160,7 @@ export function SheetFrame({ open, title, onClose, drawer = false, children, foo
       onTouchStart={(event) => event.stopPropagation()}
       // Older phones pass nothing on to the backdrop: no variables, so the colour is a plain value, and no "pointer-events".
       className={`text-ink backdrop:bg-[rgb(0_0_0/0.45)] data-closing:pointer-events-none data-opening:pointer-events-none data-opening:backdrop:pointer-events-none ${
-        drawer ? "drawer" : "sheet mx-auto mt-auto mb-(--visible-bottom,0px) w-full max-w-[430px] overflow-hidden rounded-t-[20px] bg-white"
+        drawer ? "drawer" : popup ? "popup backdrop:backdrop-blur-sm" : "sheet mx-auto mt-auto mb-(--visible-bottom,0px) w-full max-w-[430px] overflow-hidden rounded-t-[20px] bg-white"
       }`}
     >
       {!shown ? null : drawer ? (
@@ -178,6 +180,21 @@ export function SheetFrame({ open, title, onClose, drawer = false, children, foo
           </div>
           {shown.children}
         </div>
+      ) : popup ? (
+        <>
+          <button
+            type="button"
+            aria-label={t("common.close")}
+            onClick={close}
+            className="ml-auto flex size-11 items-center justify-center text-white"
+          >
+            <CloseIcon />
+          </button>
+          <div className="overflow-hidden rounded-[20px] bg-white">
+            <div className="sr-only">{name}</div>
+            {shown.children}
+          </div>
+        </>
       ) : (
         // While the keyboard is open, useKeyboard says how much of the page can still be seen.
         <div className="flex max-h-[min(85dvh,var(--visible-height,100dvh)-var(--safe-top))] flex-col">

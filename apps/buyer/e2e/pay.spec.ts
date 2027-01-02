@@ -24,6 +24,9 @@ test("shows the amount and the time left, and opens the payment page on top of t
   await page.goBack();
   await expect(sheet).toHaveCount(0);
   await expect(page).toHaveURL(/\/orders\/0147\/pay$/);
+  await button(page, "Show the KHQR code").click();
+  await sheet.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(sheet).toHaveCount(0);
   // The payment page can ask to close too, and nobody else can.
   await button(page, "Show the KHQR code").click();
   await expect(frame).toBeVisible();
