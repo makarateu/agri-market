@@ -33,6 +33,8 @@ export function CheckoutSheet({ open, url, onClose }: Props) {
         ref={frame}
         src={url}
         title={t("pay.title")}
+        // For saving the code on an iPhone.
+        allow="web-share"
         // The rest is for the close button, and some space below.
         className="block h-[min(100dvh-var(--safe-top)-var(--safe-bottom)-4.5rem,690px)] w-full border-0"
       />

@@ -20,8 +20,7 @@ test("a new buyer opens a post, takes goods from two sales, and pays for one ord
   await button(page, "Pay 22,300 ៛ by KHQR").click();
   await expect(page).toHaveURL(PAY_PAGE);
 
-  // The payment page opens on top of the app, and the screen below changes by itself.
-  await button(page, "Show the KHQR code").click();
+  // The payment page opens by itself on top of the app, and the screen below changes after the payment.
   // Taps do nothing while it opens.
   await expect(page.locator("dialog[open]:not([data-opening])")).toBeVisible();
   await page.locator("iframe").contentFrame().getByRole("button", { name: /Pay/ }).click();

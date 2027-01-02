@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { button, expect, payOrder, telegramApp, test } from "./fixtures";
+import { button, closeCheckout, expect, payOrder, telegramApp, test } from "./fixtures";
 
 // V4-7
 
@@ -8,24 +8,23 @@ const PAID = /\/orders\/0147\?paid=1$/;
 
 test.use({ scenario: "paying" });
 
-test("shows the amount and the time left, and opens the payment page on top of the app", async ({ page }) => {
+test("the payment page opens by itself on top of the app, with the amount and the time left below it", async ({ page }) => {
   await page.goto("/orders/0147/pay");
   await expect(page.getByRole("heading", { name: "22,300 ៛" })).toBeVisible();
   await expect(page.getByText("0147, 8 kg")).toBeVisible();
   await expect(page.getByRole("timer")).toHaveText(/^[89]:\d\d$/);
   await expect(page.getByText("We keep your goods for 10 minutes.")).toBeVisible();
-  await button(page, "Show the KHQR code").click();
   const sheet = page.getByRole("dialog", { name: "Pay by KHQR" });
   const frame = sheet.locator("iframe");
   await expect(frame).toBeVisible();
-  await expect(frame).toHaveAttribute("src", /\/__mock\/checkout\/0147$/);
+  await expect(frame).toHaveAttribute("src", /\/__mock\/checkout\/0147\?lang=en$/);
   await expect(frame.contentFrame().getByText("0147").first()).toBeVisible();
   // The phone's back button closes only the sheet.
   await page.goBack();
   await expect(sheet).toHaveCount(0);
   await expect(page).toHaveURL(/\/orders\/0147\/pay$/);
   await button(page, "Show the KHQR code").click();
-  await sheet.getByRole("button", { name: "Close", exact: true }).click();
+  await closeCheckout(page);
   await expect(sheet).toHaveCount(0);
   // The payment page can ask to close too, and nobody else can.
   await button(page, "Show the KHQR code").click();
@@ -37,10 +36,17 @@ test("shows the amount and the time left, and opens the payment page on top of t
   await expect(sheet).toHaveCount(0);
 });
 
+test.describe("in Khmer", () => {
+  test.use({ language: "km" });
+  test("the payment page is in Khmer too", async ({ page }) => {
+    await page.goto("/orders/0147/pay");
+    await expect(page.locator("iframe")).toHaveAttribute("src", /\?lang=km$/);
+  });
+});
+
 test("a payment while the payment page is open goes on to the order", async ({ page }) => {
   await page.goto("/orders");
   await page.getByRole("link", { name: /Order 0147,/ }).click();
-  await button(page, "Show the KHQR code").click();
   await expect(page.locator("iframe")).toBeVisible();
   await payOrder(page);
   await expect(page).toHaveURL(PAID, { timeout: 6_000 });
@@ -125,7 +131,6 @@ test.describe("in Telegram", () => {
     await page.goto("/orders/0147/pay");
     // As on an iPhone in full screen.
     await page.addStyleTag({ content: ":root { --tg-safe-area-inset-top: 54px; --tg-content-safe-area-inset-top: 46px; --tg-safe-area-inset-bottom: 34px; }" });
-    await button(page, "Show the KHQR code").click();
     const sheet = page.getByRole("dialog", { name: "Pay by KHQR" });
     const close = sheet.getByRole("button", { name: "Close", exact: true });
     await expect(page.locator("dialog[open]:not([data-opening])")).toBeVisible();
@@ -145,6 +150,6 @@ test.describe("in Telegram", () => {
     await app.getByRole("button", { name: "Show the KHQR code" }).click();
     await expect(app.getByRole("dialog")).toHaveCount(0);
     const opened = await app.locator("body").evaluate(() => (window as unknown as { opened: string }).opened);
-    expect(opened).toMatch(/^http:\/\/[^/]+\/__mock\/checkout\/0147$/);
+    expect(opened).toMatch(/^http:\/\/[^/]+\/__mock\/checkout\/0147\?lang=en$/);
   });
 });

@@ -89,6 +89,10 @@ export const orderNumber = (page: Page) => /\/orders\/(\d{4})/.exec(page.url())!
 export const payOrder = (page: Page, number = orderNumber(page)) =>
   page.context().request.post("/__mock/pay", { data: { orderNumber: number } });
 
+/** Closes the payment page, which opens by itself. */
+export const closeCheckout = (page: Page) =>
+  page.getByRole("dialog", { name: "Pay by KHQR" }).getByRole("button", { name: "Close", exact: true }).click();
+
 /** Signs in on the welcome screen. For tests with `signedIn: false`. */
 export const signIn = (page: Page) => button(page, "Continue with Telegram").click();
 

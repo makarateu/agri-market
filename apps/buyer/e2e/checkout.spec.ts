@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { BasketChange, BuyerOrder } from "@agri/api";
-import { button, chooseFiveKg, expect, failNext, fillSampleBasket, openSale, orderNumber, PAY_PAGE, payOrder, test } from "./fixtures";
+import { button, chooseFiveKg, closeCheckout, expect, failNext, fillSampleBasket, openSale, orderNumber, PAY_PAGE, payOrder, test } from "./fixtures";
 
 // BUYER-5
 
@@ -96,6 +96,7 @@ test("V4-6: the basket stays until the order is paid, also for a buyer who comes
   await expect(page.getByRole("heading", { name: "15,500 ៛" })).toBeVisible();
   const first = orderNumber(page);
 
+  await closeCheckout(page);
   await page.getByRole("link", { name: "Back" }).filter({ visible: true }).click();
   await expect(page).toHaveURL(/\/basket$/);
   await expect(button(page, "Pay 15,500 ៛ by KHQR")).toBeEnabled();
@@ -131,6 +132,7 @@ test("V4-6: the last goods do not look sold out to the buyer who has them", asyn
   await openBasket(page, { "SO-0032": { si_8: kg } });
   await button(page, /^Pay/).click();
   await expect(page).toHaveURL(PAY_PAGE);
+  await closeCheckout(page);
   await page.getByRole("link", { name: "Back" }).filter({ visible: true }).click();
   await expect(page).toHaveURL(/\/basket$/);
   // Longer than the time between two refreshes.
@@ -361,6 +363,7 @@ test.describe("when the server refuses", () => {
     await button(page, "Pay 22,300 ៛ by KHQR").click();
     await expect(page).toHaveURL(PAY_PAGE);
     const number = orderNumber(page);
+    await closeCheckout(page);
     await page.getByRole("link", { name: "Back" }).filter({ visible: true }).click();
     // The app has not heard of the payment yet when the buyer presses.
     let tell = () => {};
